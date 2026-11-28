@@ -1,0 +1,8 @@
+Vision – Standardversion von JahnLabs
+
+Du darfst den enthaltenen Vision-Quellcode kostenlos herunterladen, kopieren,
+auf deiner eigenen Infrastruktur installieren und betreiben sowie für deine
+eigene Version ändern und weiterentwickeln.
+
+Softwarepakete und Modelle von Drittanbietern unterliegen ihren jeweiligen
+Lizenzbedingungen.

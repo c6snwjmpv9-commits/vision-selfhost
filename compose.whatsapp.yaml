@@ -1,0 +1,25 @@
+services:
+  api:
+    environment:
+      VISION_WHATSAPP_DIR: /var/lib/vision-device
+    volumes:
+      - device:/var/lib/vision-device
+  whatsapp:
+    build:
+      context: .
+      args:
+        INSTALL_WHATSAPP: "1"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set runtime password}
+      VISION_WHATSAPP_DIR: /var/lib/vision-device
+      PYTHONPATH: /opt/vision-whatsapp
+    command: ["python", "-m", "integrations.whatsapp_server"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - device:/var/lib/vision-device
+      - ./.models:/app/.models:ro
+volumes:
+  device:

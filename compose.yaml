@@ -1,0 +1,75 @@
+name: personal-assistant
+x-app: &app
+  build: .
+  environment:
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set runtime password}
+    APP_AUTH_TOKEN: ${APP_AUTH_TOKEN:-}
+    APP_PASSWORD_HASH: ${APP_PASSWORD_HASH:-}
+    APP_AUTH_MODE: ${APP_AUTH_MODE:-password}
+    AUTH_ISSUER: ${AUTH_ISSUER:-}
+    AUTH_AUDIENCE: ${AUTH_AUDIENCE:-}
+    AUTH_SUBJECT: ${AUTH_SUBJECT:-}
+    AUTH_JWKS_URL: ${AUTH_JWKS_URL:-}
+    VISION_HIDE_LECTURES: ${VISION_HIDE_LECTURES:-true}
+    VISION_TASK_LOOKBACK_DAYS: ${VISION_TASK_LOOKBACK_DAYS:-30}
+    VISION_PRIVATE_LINK: ${VISION_PRIVATE_LINK-}
+    APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:8765}
+    HERMES_MCP_TOKEN: ${HERMES_MCP_TOKEN:-}
+    TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+    GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+    GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+    MICROSOFT_OAUTH_CLIENT_ID: ${MICROSOFT_OAUTH_CLIENT_ID:-}
+    MICROSOFT_OAUTH_CLIENT_SECRET: ${MICROSOFT_OAUTH_CLIENT_SECRET:-}
+    MICROSOFT_TENANT: ${MICROSOFT_TENANT:-}
+    MODEL_PROVIDER: ${MODEL_PROVIDER:-local}
+    MODEL_REASONER: ${MODEL_REASONER:-}
+    MODEL_CLASSIFIER: ${MODEL_CLASSIFIER:-}
+    MODEL_API_KEY: ${MODEL_API_KEY:-}
+    DRY_RUN: ${DRY_RUN:-true}
+    AUTO_CALENDAR_ENABLED: ${AUTO_CALENDAR_ENABLED:-false}
+    DIGEST_ENABLED: ${DIGEST_ENABLED:-false}
+    MAIL_SYNC_INTERVAL_SECONDS: ${MAIL_SYNC_INTERVAL_SECONDS:-300}
+    ISIS_SYNC_INTERVAL_SECONDS: ${ISIS_SYNC_INTERVAL_SECONDS:-2700}
+    MORNING_DIGEST_LOCAL_TIME: ${MORNING_DIGEST_LOCAL_TIME:-08:00}
+    EVENING_DIGEST_LOCAL_TIME: ${EVENING_DIGEST_LOCAL_TIME:-}
+    NOTIFICATION_QUIET_HOURS: ${NOTIFICATION_QUIET_HOURS:-22:00-07:00}
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: assistant
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set admin password}
+      ASSISTANT_PASSWORD: ${POSTGRES_PASSWORD:?Set runtime password}
+    volumes:
+      - ./deployment/10-runtime-role.sql:/docker-entrypoint-initdb.d/10-runtime-role.sql:ro
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: .
+    environment:
+      DB_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set admin password}
+    command: ["python","-m","backend.initialize"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *app
+    volumes:
+      - ./.models:/app/.models:ro
+    ports: ["127.0.0.1:8765:8765"]
+  worker:
+    <<: *app
+    command: ["python","-m","backend.worker"]
+volumes:
+  data:
