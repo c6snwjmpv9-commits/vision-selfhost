@@ -164,3 +164,33 @@ def test_lecture_filter_hides_lectures_and_preserves_deadlines(sessions):
             assert bool(views.items(db, Event)) == (seq == 1)
             assert bool(views.items(db, Task)) == (seq == 1)
             assert db.scalar(select(Event))
+
+
+def test_old_semester_decisions_do_not_hide_current_whatsapp(sessions, monkeypatch):
+    from datetime import datetime
+    from backend import views
+    from backend.db import Approval
+    from backend.queue import capture, record
+
+    class SemesterClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 28, 12, tzinfo=tz)
+
+    monkeypatch.setattr(views, "datetime", SemesterClock)
+    with sessions.begin() as db:
+        for account_id, kind, title, received, start in [
+            ("u", "isis", "Alter ISIS-Termin", "2026-11-28", "2025-12-20"),
+            ("u", "mail", "Alte Uni-Rückfrage", "2026-08-20", None),
+            ("u", "mail", "Neue Uni-Rückfrage", "2026-11-26", None),
+            ("a", "voice", "WhatsApp-Rückfrage", "2026-11-27", None),
+        ]:
+            source = capture(db, account_id, kind, title, title,
+                             datetime.fromisoformat(received + "T12:00:00+01:00").timestamp(),
+                             {"sender": "Kontakt"})
+            record(db, Approval, source, {"title": title, "start": start}, "pending")
+        db.flush()
+        decisions = views.items(db, Approval)
+        assert [decision["title"] for decision in decisions] == ["WhatsApp-Rückfrage", "Neue Uni-Rückfrage"]
+        assert decisions[0]["origin"]["type"] == "voice"
+        assert views.items(db, Approval, limit=1) == decisions[:1]

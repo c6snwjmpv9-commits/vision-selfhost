@@ -245,7 +245,10 @@ def connect_slack(data: SlackReports):
     import httpx
     from urllib.parse import urlsplit, parse_qs
     from integrations import oauth, slack_reports
-    url = urlsplit(data.report_url)
+    try:
+        url = urlsplit(data.report_url)
+    except ValueError:
+        raise HTTPException(422, "Link zur Slack-Botnachricht prüfen.") from None
     host = re.fullmatch(r"([a-z0-9-]+)\.slack\.com", url.netloc)
     path = re.fullmatch(r"/archives/([CG][A-Z0-9]+)/p(\d{10})(\d{6})", url.path)
     if url.scheme != "https" or not host or not path:
@@ -254,6 +257,9 @@ def connect_slack(data: SlackReports):
     thread = parse_qs(url.query).get("thread_ts", [sample])[0]
     if not slack_reports.TS.fullmatch(thread):
         raise HTTPException(422, "Ungültiger Thread.")
+    report_url = f"https://{host[1]}.slack.com{url.path}"
+    if thread != sample:
+        report_url += f"?thread_ts={thread}"
     token = data.token.get_secret_value().strip()
     identity = key("slack-reports", host[1], path[1], thread)
     try:
@@ -262,7 +268,7 @@ def connect_slack(data: SlackReports):
             if not account:
                 account = Account(id=identity, provider="slack-reports", context="business")
                 db.add(account)
-            account.settings = {"workspace":host[1], "channel":path[1], "thread":thread, "sample":sample,"report_url":data.report_url}
+            account.settings = {"workspace":host[1], "channel":path[1], "thread":thread, "sample":sample,"report_url":report_url}
             db.flush()
             slack_reports.read(db, account, token, verify=True)
             oauth.save(db, account, "slack-read", {"token":token})
@@ -408,6 +414,69 @@ def agenda(request: Request):
     return sorted((e for e in events if visible(e)), key=lambda e: e.get("start") or "")
 
 
+class CalendarEdit(BaseModel):
+    title: str = Field(min_length=1, max_length=2000)
+    start: str = Field(max_length=40)
+    end: str | None = Field(default=None, max_length=40)
+
+
+    def event_fields(self):
+        all_day = len(self.start) == 10
+        try:
+            parse_time = date.fromisoformat if all_day else datetime.fromisoformat
+            start = parse_time(self.start)
+            end = parse_time(self.end) if self.end is not None else None
+            if not all_day and (start.utcoffset() is None or end is not None and end.utcoffset() is None):
+                raise ValueError
+            if end is not None and end <= start:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, "Beginn und Ende prüfen. Das Ende muss nach dem Beginn liegen.") from None
+        title = self.title.strip()
+        if not title:
+            raise HTTPException(422, "Bitte einen Titel eingeben.")
+        return {"title": title, "start": start.isoformat(),
+                "end": end.isoformat() if end is not None else None, "all_day": all_day}
+
+
+class CalendarCreate(CalendarEdit):
+    delivery_id: str = Field(min_length=1, max_length=128)
+
+
+@app.post("/v1/agenda", dependencies=[Depends(auth)], status_code=201)
+def create_calendar_entry(data: CalendarCreate):
+    from .queue import record
+    fields = data.event_fields()
+    with Session.begin() as db:
+        if not db.get(Account, "Privat"):
+            raise HTTPException(409, "Privater Bereich fehlt.")
+        source_id = key("Privat", "dictation", data.delivery_id)
+        identity = key(source_id, "event_links", "owner")
+        if not db.get(Event, identity):
+            source = capture(db, "Privat", "dictation", data.delivery_id, fields["title"], utc(), {"sender": "Ich"})
+            if not db.get(Event, identity):
+                record(db, Event, source, {**fields, "status": "confirmed"}, "confirmed_local", "owner")
+    return {"id": identity}
+
+
+@app.patch("/v1/agenda/{identity}", dependencies=[Depends(auth)])
+def edit_calendar_entry(identity: str, data: CalendarEdit):
+    fields = data.event_fields()
+    with Session.begin() as db:
+        entry = db.get(Event, identity, with_for_update=True)
+        if not entry:
+            raise HTTPException(404)
+        if entry.status not in views.CALENDAR_STATUSES or entry.payload.get("status") != "confirmed":
+            raise HTTPException(409, "Dieser Termin ist nicht mehr bestätigt.")
+        entry.payload = {
+            **entry.payload,
+            "_calendar_edit": fields,
+        }
+        db.add(Audit(account_id=entry.account_id, source_id=entry.source_id or "",
+                     action="edit_calendar_entry", result="updated"))
+    return {"status": "updated"}
+
+
 @app.get("/v1/accounts", dependencies=[Depends(auth)])
 @app.get("/v1/sync-status", dependencies=[Depends(auth)])
 def accounts():
@@ -440,11 +509,42 @@ def prepare_reply(identity: str):
         solution = suggestion(task, source)
         if not source or not solution or not solution["reply"]:
             raise HTTPException(409, "Kein Antwortvorschlag verfügbar.")
+        slot = "reply-" + task.id
+        existing = db.get(Draft, key(source.id, Draft.__tablename__, slot))
+        if existing and existing.status != "archived":
+            return {"id": existing.id}
         draft = record(db, Draft, source, {
             "title": task.payload["title"], "body": solution["reply"],
             "recipient": solution["recipient"],
-        }, "local", "reply-" + task.id)
+        }, "local", slot)
         return {"id": draft.id}
+
+
+class DraftEdit(BaseModel):
+    body: str = Field(min_length=1, max_length=16000)
+
+
+@app.patch("/v1/drafts/{identity}", dependencies=[Depends(auth)])
+def edit_draft(identity: str, data: DraftEdit):
+    body = data.body.strip()
+    if not body:
+        raise HTTPException(422, "Bitte einen Antworttext eingeben.")
+    with Session.begin() as db:
+        draft = db.get(Draft, identity, with_for_update=True)
+        if not draft or draft.status == "archived":
+            raise HTTPException(404)
+        draft.payload = {**draft.payload, "body": body, "edited": True}
+    return {"status": "updated"}
+
+
+@app.post("/v1/drafts/{identity}/archive", dependencies=[Depends(auth)])
+def archive_draft(identity: str):
+    with Session.begin() as db:
+        draft = db.get(Draft, identity, with_for_update=True)
+        if not draft:
+            raise HTTPException(404)
+        draft.status = "archived"
+    return {"status": "archived"}
 
 
 @app.post("/v1/tasks/{identity}/complete", dependencies=[Depends(trusted_read)])
@@ -526,14 +626,16 @@ def confirm(identity: str, data: Confirmation):
         from .queue import record
 
         source = db.get(Source, a.source_id)
-        a.payload, a.status = action, "confirmed_local"
-        if (
+        schedules_event = (
             action.get("kind") == "event"
-            and action.get("start")
-            and action.get("end")
             and action.get("status") not in {"cancelled", "changed"}
             and not action.get("recurrence")
-        ):
+        )
+        complete_time = action.get("start") and action.get("end")
+        if schedules_event and source and source.source_type in {"chat", "voice"} and not complete_time:
+            raise HTTPException(422, "Bitte zuerst Beginn und Ende des Termins festlegen.")
+        a.payload, a.status = action, "confirmed_local"
+        if schedules_event and complete_time:
             record(
                 db,
                 Event,
@@ -767,9 +869,11 @@ async def privacy_headers(request: Request, call_next):
             "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
         }
     )
+    if os.getenv("APP_BASE_URL", "").startswith("https://"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     return response
 
 

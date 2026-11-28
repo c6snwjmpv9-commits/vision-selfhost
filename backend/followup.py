@@ -83,3 +83,58 @@ def visit_day(text, received, direction, group=False):
     if re.search(r"\bmorgen\b", text, re.I):
         return (day + timedelta(days=1)).isoformat()
     return due_day(text, received)
+
+
+def appointment_suggestion(text, received, start=None, end=None):
+    """Prefill an appointment form while leaving the final choice to the owner."""
+    from datetime import time, timedelta
+
+    zone = ZoneInfo("Europe/Berlin")
+    clock = r"(?:[01]?\d|2[0-3])(?::[0-5]\d)?"
+    window = re.search(rf"\b({clock})\s*(?:Uhr\s*)?(?:bis|[–—-])\s*({clock})\s*Uhr\b", text, re.I)
+    if re.search(r"\boder\b", text, re.I):
+        window = None
+        text = ""
+
+    def at(day, value):
+        hour, _, minute = value.partition(":")
+        wall = datetime.combine(day, time(int(hour), int(minute or 0)), zone)
+        return wall if wall.utcoffset() == wall.replace(fold=1).utcoffset() else None
+
+    if start and len(start) > 10:
+        beginning = datetime.fromisoformat(start)
+    else:
+        relative = re.search(r"\b(übermorgen|morgen|heute)\b", text, re.I)
+        day = start or due_day(text, received)
+        if not day and relative:
+            offset = {"heute": 0, "morgen": 1, "übermorgen": 2}[relative[0].lower()]
+            day = (datetime.fromtimestamp(received, zone).date() + timedelta(days=offset)).isoformat()
+        single = re.search(rf"\bum\s+({clock})(?:\s*Uhr\b|(?=[.!?,\s]*$))|\b({clock})\s*Uhr\b", text, re.I)
+        value = window[1] if window else next((part for part in single.groups() if part), None) if single else None
+        beginning = at(date.fromisoformat(day), value) if day and value else None
+    if beginning is None:
+        return {"start": start, "end": end, "estimated_end": False}
+    if end:
+        return {"start": beginning.isoformat(), "end": end, "estimated_end": False}
+    local = beginning.astimezone(zone)
+    ending = at(local.date(), window[2]) if window else None
+    if ending and ending > local:
+        return {"start": beginning.isoformat(), "end": ending.isoformat(), "estimated_end": False}
+    ending = datetime.fromtimestamp(beginning.timestamp() + 3600, zone)
+    return {"start": beginning.isoformat(), "end": ending.isoformat(), "estimated_end": True}
+
+
+def appointment_title(text, contact=None, group=False):
+    if re.search(r"\b(?:bib|bibliothek)\b", text, re.I):
+        subject = "Treffen in der Bibliothek"
+    elif re.search(r"\b(?:mittagessen|abendessen|essen gehen)\b", text, re.I):
+        subject = "Gemeinsam essen"
+    elif re.search(r"\b(?:anruf\w*|telefonier\w*|rückruf|ruf\w*\b.{0,50}\ban)\b", text, re.I):
+        subject = "Telefonat"
+    elif re.search(r"besuch|vorbeikomm|\bvorbei\b", text, re.I):
+        subject = "Besuch"
+    elif re.search(r"besprechung|meeting", text, re.I):
+        subject = "Besprechung"
+    else:
+        subject = "Treffen"
+    return f"{subject} {'·' if group else 'mit'} {contact[:100]}" if contact else subject

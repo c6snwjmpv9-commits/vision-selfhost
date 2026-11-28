@@ -12,6 +12,11 @@ from threading import Lock, Thread
 from backend.whatsapp_link import current, read, root, write
 
 
+def received_at(timestamp):
+    # Linked-device events can carry milliseconds instead of Unix seconds.
+    return timestamp / 1000 if timestamp >= 100_000_000_000 else timestamp
+
+
 def ingest(client, event):
     from backend.db import Session, key
     from backend.queue import capture
@@ -49,7 +54,7 @@ def ingest(client, event):
     with Session.begin() as db:
         if current() != os.environ["VISION_DEVICE_ID"]:
             return
-        capture(db, "Privat", kind, info.ID, text[:32000], info.Timestamp,
+        capture(db, "Privat", kind, info.ID, text[:32000], received_at(info.Timestamp),
                 {"thread": key("wa", chat.Server, chat.User), "thread_title": title,
                  "sender": sender, "direction": "outgoing" if src.IsFromMe else "incoming", "group": src.IsGroup})
     return True

@@ -55,6 +55,7 @@ type Item = {
     at: number;
     quote: string;
   };
+  appointment?: { title?: string; start?: string; end?: string; estimated_end: boolean };
   read_enabled?: boolean;
   auto_calendar?: boolean;
   end?: string;
@@ -133,6 +134,13 @@ function dateLabel(value?: string) {
         timeZone: "Europe/Berlin",
       }).format(d);
 }
+function localInputDate(value?: string) {
+  if (!value || value.length === 10) return "";
+  const date = new Date(value);
+  return Number.isNaN(+date) ? "" :
+    new Date(+date - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 function App() {
   const [token, setToken] = useState(""),
     [entry, setEntry] = useState(""),
@@ -206,13 +214,31 @@ function App() {
   const [academicFilter, setAcademicFilter] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Item | null>(null);
+  const [savingDecision, setSavingDecision] = useState(false);
+  const [editingDraft, setEditingDraft] = useState<Item | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [approval, setApproval] = useState<{
     id: string;
     token: string;
-    action: { title: string; start?: string; end?: string };
+    action: { title: string; start?: string; end?: string; kind?: string; status?: string; recurrence?: string };
     destination: string;
     account_id: string;
   } | null>(null);
+  async function openDecision(item: Item) {
+    setError("");
+    if (item.appointment) {
+      setEditing(item);
+      return;
+    }
+    try {
+      setApproval({
+        id: item.id,
+        ...(await api("approvals/" + item.id + "/challenge", "POST")),
+      });
+    } catch (e) {
+      setError(String(e));
+    }
+  }
   async function sessionFetch(url: string, options: RequestInit) {
     const response = await fetch(url, options);
     if (response.status !== 401 && response.status !== 403) return response;
@@ -317,7 +343,7 @@ function App() {
           {i.academic_kind && " · " + academicNames[i.academic_kind]}
         </div>
         <h3>
-          {i.title ||
+          {i.appointment?.title || i.title ||
             i.email ||
             (i.provider === "moses" ? "MOSES · Persönlicher Stundenplan" : "") ||
             (i.provider === "slack-reports" ? "Slack-SecurityBot" : "") ||
@@ -346,7 +372,7 @@ function App() {
               )[i.origin.type] || i.origin.type}{" "}
               · {dateLabel(new Date(i.origin.at * 1000).toISOString())}
             </p>
-            {i.origin.quote !== i.title && (
+            {i.origin.quote !== (i.appointment?.title || i.title) && (
               <blockquote>{i.origin.quote}</blockquote>
             )}
           </div>
@@ -489,6 +515,18 @@ function App() {
           <>
             <p>{i.recipient || "Empfänger offen"}</p>
             <pre>{i.body}</pre>
+            {tab === 5 && <div className="draft-actions">
+              <button onClick={() => { setError(""); setEditingDraft(i); }}>Bearbeiten</button>
+              <button onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(i.body!);
+                  setNotice("Antwort kopiert.");
+                } catch {
+                  setNotice("Bitte den Antworttext markieren und kopieren.");
+                }
+              }}>Antwort kopieren</button>
+              <button onClick={() => act("drafts/" + i.id + "/archive")}>Archivieren</button>
+            </div>}
           </>
         )}
         {i.solution && (
@@ -572,21 +610,9 @@ function App() {
           )}
         {tab === 4 && i.status === "pending" && (
           <div>
-            <button
-              onClick={async () => {
-                try {
-                  setApproval({
-                    id: i.id,
-                    ...(await api("approvals/" + i.id + "/challenge", "POST")),
-                  });
-                } catch (e) {
-                  setError(String(e));
-                }
-              }}
-            >
-              Aktion prüfen
+            <button className="primary" onClick={() => void openDecision(i)}>
+              {i.appointment ? "Termin annehmen" : "Aktion prüfen"}
             </button>{" "}
-            <button onClick={() => setEditing(i)}>Termin korrigieren</button>{" "}
             <button onClick={() => act("approvals/" + i.id + "/reject")}>
               Ablehnen
             </button>
@@ -648,6 +674,21 @@ function App() {
           (!course || i.course?.toLowerCase().includes(course.toLowerCase())) &&
           (!due || (i.due || "9999").slice(0, 10) <= due)),
   );
+  const decisionGroups = new Map([
+    ["WhatsApp", [] as Item[]],
+    ["Universität", [] as Item[]],
+    ["Privat", [] as Item[]],
+    ["Geschäft und Arbeit", [] as Item[]],
+  ]);
+  if (tab === 4) {
+    for (const item of listed) {
+      const context = contexts[item.account_id || ""];
+      const category = ["chat", "voice"].includes(item.origin?.type || "")
+        ? "WhatsApp" : context === "university" ? "Universität"
+        : context === "work" || context === "business" ? "Geschäft und Arbeit" : "Privat";
+      decisionGroups.get(category)?.push(item);
+    }
+  }
   return (
     <div className="layout">
       <aside>
@@ -836,7 +877,7 @@ function App() {
             </label>
           </div>
         )}
-        {!loading &&
+        {(!loading || tab === 1) &&
           !error &&
           (tab === 0 ? (
             <div className="grid">
@@ -862,7 +903,7 @@ function App() {
                     {groups[k]?.length ? (
                       groups[k].slice(0, 4).map((i) => (
                         <div key={i.id} className="overview-row">
-                          <strong>{i.title}</strong>
+                          <strong>{i.appointment?.title || i.title}</strong>
                           {(i.due || i.start) && (
                             <span>{dateLabel(i.due || i.start)}</span>
                           )}
@@ -901,58 +942,114 @@ function App() {
                 ))}
             </div>
           ) : tab === 7 ? null : tab === 1 ? (
-            <Calendar initialDay={calendarDay} items={items} detail={card} />
+            <Calendar initialDay={calendarDay} items={items} detail={card} update={async (id, changes) => {
+              await api("agenda/" + id, "PATCH", changes);
+              setNotice("Termin aktualisiert.");
+              refresh(v => v + 1);
+            }} create={async (deliveryId, changes) => {
+              await api("agenda", "POST", { ...changes, delivery_id: deliveryId });
+              setNotice("Termin gespeichert.");
+              refresh(v => v + 1);
+            }} />
           ) : (
             <section className="records">
-              {listed.length ? listed.map(card) : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <div><h2>Keine offenen Entscheidungen</h2><p>Sobald eine ausgewertete Nachricht eine Rückfrage ergibt, erscheint sie hier mit ihrer Quelle.</p><button onClick={() => setTab(6)}>Konten ansehen</button></div> : <p>Keine Einträge.</p>}
+              {listed.length ? (tab === 4
+                ? Array.from(decisionGroups, ([title, decisions]) => decisions.length > 0 && (
+                    <section key={title} className="decision-group" aria-label={title}>
+                      <h2>{title}</h2>
+                      {decisions.map(card)}
+                    </section>
+                  ))
+                : listed.map(card)) : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <div><h2>Keine offenen Entscheidungen</h2><p>Sobald eine ausgewertete Nachricht eine Rückfrage ergibt, erscheint sie hier mit ihrer Quelle.</p><button onClick={() => setTab(6)}>Konten ansehen</button></div> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : "Keine Einträge."}</p>}
             </section>
           ))}
+        {editingDraft && (
+          <dialog aria-label="Entwurf bearbeiten" ref={el => { if (el && !el.open) el.showModal(); }}
+            onCancel={event => { event.preventDefault(); if (!savingDraft) setEditingDraft(null); }}>
+            <h2>Entwurf bearbeiten</h2>
+            <form onSubmit={async event => {
+              event.preventDefault();
+              const body = new FormData(event.currentTarget).get("body");
+              setSavingDraft(true);
+              setError("");
+              try {
+                await api("drafts/" + editingDraft.id, "PATCH", { body });
+                setEditingDraft(null);
+                setNotice("Entwurf gespeichert.");
+                refresh(v => v + 1);
+              } catch (error) {
+                setError(String(error));
+              } finally {
+                setSavingDraft(false);
+              }
+            }}>
+              <label>Antworttext <textarea name="body" rows={8} required maxLength={16000}
+                defaultValue={editingDraft.body} /></label>
+              {error && <p role="alert">{error}</p>}
+              <button className="primary" disabled={savingDraft}>Entwurf speichern</button>
+              <button type="button" disabled={savingDraft} onClick={() => setEditingDraft(null)}>Abbrechen</button>
+            </form>
+          </dialog>
+        )}
         {editing && (
-          <section role="dialog" aria-label="Termin korrigieren">
-            <h2>Termin korrigieren</h2>
+          <dialog aria-label="Termin festlegen" ref={el => { if (el && !el.open) el.showModal(); }}
+            onCancel={() => setEditing(null)}>
+            <h2>Termin bestätigen</h2>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
+                const path = "approvals/" + editing.id;
+                setError("");
+                setSavingDecision(true);
                 try {
-                  await api("approvals/" + editing.id + "/correct", "POST", {
+                  await api(path + "/correct", "POST", {
                     title: f.get("title"),
-                    start: f.get("start"),
-                    end: f.get("end"),
+                    start: new Date(String(f.get("start"))).toISOString(),
+                    end: new Date(String(f.get("end"))).toISOString(),
                   });
+                  const { token } = await api(path + "/challenge", "POST");
+                  await api(path + "/confirm", "POST", { token });
                   setEditing(null);
+                  setNotice("Termin im Kalender gespeichert.");
                   refresh((v) => v + 1);
                 } catch (e) {
                   setError(String(e));
+                } finally {
+                  setSavingDecision(false);
                 }
               }}
             >
               <label>
                 Titel
-                <input name="title" required defaultValue={editing.title} />
+                <input name="title" required defaultValue={editing.appointment?.title || editing.title} />
               </label>
               <label>
-                Beginn mit Zeitzone
+                Beginn (Ortszeit deines Geräts)
                 <input
+                  type="datetime-local"
                   name="start"
                   required
-
-                  defaultValue={editing.start}
+                  defaultValue={localInputDate(editing.appointment?.start)}
                 />
               </label>
               <label>
-                Ende mit Zeitzone
-                <input name="end" required defaultValue={editing.end} />
+                Ende (Ortszeit deines Geräts)
+                <input type="datetime-local" name="end" required defaultValue={localInputDate(editing.appointment?.end)} />
               </label>
-              <button>Speichern</button>
+              {editing.appointment?.estimated_end && <small>Ende vorgeschlagen: eine Stunde nach Beginn.</small>}
+              {!localInputDate(editing.appointment?.start) && <small>Die Nachricht enthält keinen eindeutigen Beginn. Bitte Datum und Uhrzeit wählen.</small>}
+              <button className="primary" disabled={savingDecision}>In Kalender übernehmen</button>
               <button type="button" onClick={() => setEditing(null)}>
                 Zurück
               </button>
+              {error && <p role="alert">{error}</p>}
             </form>
-          </section>
+          </dialog>
         )}
         {approval && (
-          <section role="dialog" aria-label="Aktion bestätigen">
+          <dialog aria-label="Aktion bestätigen" ref={el => { if (el && !el.open) el.showModal(); }}
+            onCancel={() => setApproval(null)}>
             <h2>Lokal bestätigen</h2>
             <p>
               {approval.account_id} · {approval.action.title}
@@ -969,10 +1066,12 @@ function App() {
                 })
               }
             >
-              Bestätigen
+              {approval.action.kind === "event" && !["cancelled", "changed"].includes(approval.action.status || "") && !approval.action.recurrence
+                ? "In Kalender übernehmen" : "Entscheidung bestätigen"}
             </button>{" "}
             <button onClick={() => setApproval(null)}>Zurück</button>
-          </section>
+            {error && <p role="alert">{error}</p>}
+          </dialog>
         )}
       </main>
     </div>

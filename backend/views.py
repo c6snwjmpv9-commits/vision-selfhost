@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import islice
 from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
@@ -37,9 +37,14 @@ def items(db, model, limit=500):
     if model == Notification:
         query = delivered_notices()
     if model == Draft:
-        query = query.where(Draft.status != "archived")
+        query = query.where(
+            Draft.status != "archived",
+            ~Draft.payload["body"].as_string().startswith("[BITTE ERGÄNZEN]"),
+        ).outerjoin(Source, Source.id == Draft.source_id).order_by(
+            Source.received_at.desc().nulls_last(), Draft.id,
+        )
     if model == Approval:
-        query = query.where(Approval.status != "superseded")
+        query = query.where(Approval.status == "pending")
     if model == Task:
         # ISIS also exports historical opening events without a submission deadline.
         zone = ZoneInfo("Europe/Berlin")
@@ -62,6 +67,33 @@ def items(db, model, limit=500):
                           .where(Task.status.not_in(("linked", "withdrawn"))))
         records = list(islice((r for r, provider, start in rows
                                if recent(provider, r.payload.get("due"), start)), limit))
+    elif model == Approval:
+        zone = ZoneInfo("Europe/Berlin")
+        now = datetime.now(zone)
+        year, month = now.year, now.month
+        semester_start = date(year, 10 if month >= 10 else 4, 1) if month >= 4 else date(year - 1, 10, 1)
+
+        def current(context, payload, received):
+            value = payload.get("end") or payload.get("start")
+            try:
+                if value:
+                    instant = datetime.fromisoformat(value)
+                    instant = instant.astimezone(zone) if instant.tzinfo else instant.replace(tzinfo=zone)
+                    return instant.date() >= now.date() if len(value) == 10 else instant >= now
+                return context != "university" or received is None or (
+                    datetime.fromtimestamp(received, zone).date() >= semester_start
+                )
+            except (ValueError, TypeError, OverflowError):
+                return False
+
+        rows = db.execute(
+            query.add_columns(Account.context, Source.received_at)
+            .join(Account, Account.id == Approval.account_id)
+            .outerjoin(Source, Source.id == Approval.source_id)
+            .order_by(Source.received_at.desc().nulls_last(), Approval.id)
+        )
+        records = list(islice((r for r, context, received in rows
+                               if current(context, r.payload, received)), limit))
     else:
         records = list(db.scalars(query.limit(limit)))
     relevant = model in {Approval, Task, Event}
@@ -115,33 +147,44 @@ def items(db, model, limit=500):
             },
         }
 
-    def expired(r):
-        if model != Approval or r.status != "pending" or not r.payload.get("start"):
-            return False
-        from zoneinfo import ZoneInfo
-        zone = ZoneInfo("Europe/Berlin")
-        value = r.payload.get("end") or r.payload["start"]
-        instant = datetime.fromisoformat(value)
-        now = datetime.now(zone)
-        if len(value) == 10:
-            return instant.date() < now.date()
-        return (instant if instant.tzinfo else instant.replace(tzinfo=zone)) < now
+    def appointment(r):
+        if model != Approval or r.payload.get("kind") != "event" or r.payload.get("recurrence"):
+            return {}
+        if r.payload.get("status") in {"changed", "cancelled"}:
+            return {}
+        from .followup import appointment_suggestion, appointment_title
+
+        source = sources.get(r.source_id)
+        evidence = r.payload.get("evidence") or (source.text if source else "")
+        suggestion = appointment_suggestion(
+            evidence, source.received_at if source else 0,
+            r.payload.get("start"), r.payload.get("end"),
+        )
+        suggestion["title"] = r.payload.get("title")
+        if source and source.source_type in {"chat", "voice"} and not r.payload.get("corrected"):
+            suggestion["title"] = appointment_title(evidence, source.meta.get("thread_title"), source.meta.get("group"))
+        return {"appointment": suggestion}
 
     return [
         {
             **origin(r),
+            **appointment(r),
             **({"solution": suggestion(r, sources.get(r.source_id))} if model in {Task, Approval, Case} else {}),
             **({"confirmation": r.payload.get("status")} if model == Event else {}),
             "coverage_uncertain": r.source_id in missing,
             **{k: v for k, v in r.payload.items() if not k.startswith("_")},
+            **(r.payload.get("_calendar_edit", {}) if model == Event else {}),
             "id": r.id,
             "account_id": r.account_id,
             "source_id": r.source_id,
             "status": r.status,
         }
         for r in records
-        if (model != Task or (r.status not in {"linked", "withdrawn"} and not (r.source_id in missing and r.payload.get("rule_source_id")))) and not expired(r)
+        if (model != Task or (r.status not in {"linked", "withdrawn"} and not (r.source_id in missing and r.payload.get("rule_source_id"))))
     ]
+
+
+CALENDAR_STATUSES = {"simulated", "candidate", "applied", "linked", "provider", "confirmed_local"}
 
 
 def calendar_entries(db):
@@ -150,15 +193,7 @@ def calendar_entries(db):
         for e in items(db, Event)
         if e["confirmation"] == "confirmed"
         and e["start"]
-        and e["status"]
-        in {
-            "simulated",
-            "candidate",
-            "applied",
-            "linked",
-            "provider",
-            "confirmed_local",
-        }
+        and e["status"] in CALENDAR_STATUSES
         and not e["coverage_uncertain"]
     ]
 

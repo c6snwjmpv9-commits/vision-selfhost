@@ -145,7 +145,7 @@ def extract(db, source, model=None):
         if c.start and timestamp(c.evidence, source.received_at) != c.start:
             return "NEEDS_REVIEW"
         candidates.append(c.model_dump())
-    from .followup import commitment, due_day, personal_call, visit_day
+    from .followup import appointment_suggestion, appointment_title, commitment, due_day, personal_call, visit_day
 
     if source.source_type in {"chat", "voice", "manual"}:
         for index, c in enumerate(candidates):
@@ -163,6 +163,14 @@ def extract(db, source, model=None):
                 record(db, Event, source, {"title": title, "start": start, "end": None, "status": "confirmed", "all_day": not time_match, "evidence": c["evidence"]}, "confirmed_local", ("visit-" if visit else "call-") + str(index))
                 c.update(kind="fact", title=title)
                 continue
+            if source.source_type in {"chat", "voice"} and c["kind"] in {"question", "fact"}:
+                line = c["evidence"]
+                invitation = re.search(r"\b(?:lass(?:t|en)?(?: uns)?|sehen wir uns|wollen wir|können wir|passt dir|passt es dir)\b", line, re.I)
+                activity = re.search(r"treff|vorbei|besuch|telefon|essen gehen|\bbib\b|\bbibliothek\b|sehen wir uns", line, re.I)
+                if invitation and activity and appointment_suggestion(line, source.received_at)["start"]:
+                    c.update(kind="event", status="proposed")
+            if source.source_type in {"chat", "voice"} and c["kind"] == "event":
+                c["title"] = appointment_title(c["evidence"], source.meta.get("thread_title"), source.meta.get("group"))
             if commitment(c["evidence"]):
                 owner = source.meta.get("direction") == "outgoing"
                 c.update(

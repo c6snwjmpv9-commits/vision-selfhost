@@ -753,3 +753,24 @@ section[role="dialog"] {
 
 .login-form label.remember-login { display: flex; align-items: center; gap: .6rem; }
 .login-form .remember-login input { width: auto; margin: 0; }
+
+.decision-group { display: grid; gap: .8rem; }
+.decision-group h2 { margin: .5rem 0 0; }
+
+dialog {
+  width: min(440px, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+}
+dialog::backdrop { background: rgb(15 23 42 / 55%); }
+dialog form { display: grid; gap: .8rem; }
+dialog label { display: grid; gap: .3rem; }
+
+.cal-tools { flex-wrap: wrap; }
+
+.draft-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+dialog textarea { width: 100%; resize: vertical; }

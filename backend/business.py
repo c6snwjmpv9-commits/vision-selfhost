@@ -1,11 +1,12 @@
+import re
+
 from .db import Case, Draft, Task, key
 from .queue import record
 
 
 def prepare(db, source, account, candidates, priority):
     issues = [c for c in candidates if c["kind"] == "business_issue"]
-    questions = [c for c in candidates if c["kind"] == "question"]
-    if not issues and not questions:
+    if not issues:
         return
     english = account.settings.get("language") == "en"
     signature = account.settings.get("signature", "")
@@ -77,15 +78,25 @@ def prepare(db, source, account, candidates, priority):
             "open",
             "follow-up",
         )
-    body = (
-        (
+    if source.source_type not in {"mail", "fixture-mail"} or not recipient:
+        return
+    evidence = " ".join(c["evidence"] for c in issues)
+    page_known = bool(re.search(r"https?://[^\s]+", evidence))
+    error_known = bool(re.search(r"\b(?:HTTP [45]\d{2}|Fehlercode|error code)\b", evidence, re.I))
+    if page_known and error_known:
+        return
+    if page_known:
+        body = "What error message do you see?" if english else "Welche Fehlermeldung wird dir angezeigt?"
+    elif error_known:
+        body = "On which page does the error occur?" if english else "Auf welcher Seite tritt der Fehler auf?"
+    else:
+        body = (
             "Which page is affected, and what message do you see?"
-            if english
-            else "Auf welcher Seite tritt der Fehler auf und welche Meldung siehst du?"
+            if english else "Auf welcher Seite tritt der Fehler auf und welche Meldung siehst du?"
         )
-        if issues
-        else "[BITTE ERGÄNZEN]"
-    )
+    existing = db.get(Draft, key(source.id, Draft.__tablename__, ""))
+    if existing and (existing.status == "archived" or existing.payload.get("edited")):
+        return
     record(
         db,
         Draft,
@@ -96,7 +107,7 @@ def prepare(db, source, account, candidates, priority):
             "body": (body + "\n\n" + signature).rstrip(),
             "missing": missing,
             "language": "en" if english else "de",
-            "evidence": [c["evidence"] for c in issues + questions],
+            "evidence": [c["evidence"] for c in issues],
         },
         "local",
     )

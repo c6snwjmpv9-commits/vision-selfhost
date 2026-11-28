@@ -46,15 +46,86 @@ function spans(item: Entry, day: string) {
       : localDay.format(new Date(new Date(item.end).getTime() - 1));
   return day <= end;
 }
+type Changes = { title: string; start: string; end: string | null };
+
+function timeField(value?: string) {
+  if (!value) return "";
+  const instant = new Date(value);
+  return new Date(+instant - instant.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function EditEntry({ entry, creating, save, close }: {
+  entry: Entry;
+  creating: boolean;
+  save: (changes: Changes) => Promise<void>;
+  close: () => void;
+}) {
+  const [allDay, setAllDay] = useState(entry.start?.length === 10);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const originalStart = entry.start!;
+  let end = "";
+  if (entry.end) {
+    end = allDay
+      ? entry.end.length === 10 ? shift(entry.end, -1) : dayOf(entry.end)
+      : entry.end.length === 10 ? "" : timeField(entry.end);
+  }
+  const start = allDay
+    ? dayOf(originalStart)
+    : originalStart.length === 10 ? originalStart + "T00:00" : timeField(originalStart);
+  const heading = creating ? "Neuer Termin" : "Termin bearbeiten";
+  return (
+    <dialog aria-label={heading} ref={element => { if (element && !element.open) element.showModal(); }}
+      onCancel={event => { event.preventDefault(); if (!saving) close(); }}>
+      <h2>{heading}</h2>
+      <form onSubmit={async event => {
+        event.preventDefault();
+        setError("");
+        setSaving(true);
+        const fields = new FormData(event.currentTarget);
+        const from = String(fields.get("start"));
+        const to = String(fields.get("end"));
+        try {
+          await save({
+            title: String(fields.get("title")),
+            start: allDay ? from : new Date(from).toISOString(),
+            end: to ? (allDay ? shift(to, 1) : new Date(to).toISOString()) : null,
+          });
+          close();
+        } catch (error) {
+          setError(error instanceof Error ? error.message : "Der Termin konnte nicht gespeichert werden.");
+        } finally {
+          setSaving(false);
+        }
+      }}>
+        <label>Titel <input name="title" defaultValue={entry.title} maxLength={2000} required /></label>
+        <label><span><input type="checkbox" checked={allDay}
+          onChange={event => setAllDay(event.target.checked)} /> Ganztägig</span></label>
+        <label>Beginn <input key={String(allDay)} name="start" type={allDay ? "date" : "datetime-local"} defaultValue={start} required /></label>
+        <label>{allDay ? "Letzter Tag (optional)" : "Ende (optional)"} <input key={String(allDay)} name="end"
+          type={allDay ? "date" : "datetime-local"} defaultValue={end} /></label>
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={saving}>{creating ? "Termin speichern" : "Änderungen speichern"}</button>
+        <button type="button" disabled={saving} onClick={close}>Abbrechen</button>
+      </form>
+    </dialog>
+  );
+}
+
 export function Calendar<T extends Entry>({
   items,
   detail,
   initialDay,
+  update,
+  create,
 }: {
   items: T[];
   initialDay?: string;
   detail: (i: T) => ReactNode;
+  update: (id: string, changes: Changes) => Promise<void>;
+  create: (deliveryId: string, changes: Changes) => Promise<void>;
 }) {
+  const [editing, setEditing] = useState<Entry & { deliveryId?: string }>();
   const today = localDay.format(new Date());
   const [selected, select] = useState(initialDay || today),
     [view, setView] = useState<"Monat" | "Woche">("Monat");
@@ -99,6 +170,9 @@ export function Calendar<T extends Entry>({
             ))}
           </div>
           <button onClick={() => select(today)}>Heute anzeigen</button>
+          <button className="primary" onClick={() => setEditing({
+            id: "", start: selected, deliveryId: crypto.randomUUID(),
+          })}>Neuer Termin</button>
         </div>
         <div className="cal-heading">
           <h2>
@@ -175,6 +249,7 @@ export function Calendar<T extends Entry>({
                     : clock.format(new Date(i.start!)) + " Uhr"}
               </strong>
               {detail(i)}
+              <button onClick={() => setEditing(i)}>Termin bearbeiten</button>
             </div>
           ))
         ) : (
@@ -186,6 +261,11 @@ export function Calendar<T extends Entry>({
           </button>
         )}
       </section>
+      {editing && <EditEntry entry={editing} creating={!!editing.deliveryId} close={() => setEditing(undefined)} save={async changes => {
+        if (editing.deliveryId) await create(editing.deliveryId, changes);
+        else await update(editing.id, changes);
+        select(dayOf(changes.start));
+      }} />}
     </div>
   );
 }

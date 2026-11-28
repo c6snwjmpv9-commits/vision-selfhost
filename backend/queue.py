@@ -95,6 +95,8 @@ def record(db, model, source, payload, status="open", slot=""):
     if item is None:
         item = model(id=rid, account_id=source.account_id, source_id=source.id)
         db.add(item)
+    elif model == Event and "_calendar_edit" in item.payload:
+        payload = {**payload, "_calendar_edit": item.payload["_calendar_edit"]}
     item.payload, item.status = payload, status
     return item
 
