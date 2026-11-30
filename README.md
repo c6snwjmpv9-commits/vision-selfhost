@@ -16,6 +16,12 @@ Wähle bei der Einrichtung ein eigenes Passwort und deine Uni-Filter. Mit Enter 
 
 PostgreSQL speichert die Daten in einem eigenen Docker-Volume. Das Setup erzeugt für jede Installation einen eigenen Compose-Projektnamen, Datenbankpasswörter und einen Tresorschlüssel. Sichere das Datenbank-Volume und die Datei `.env` geschützt. Für Updates verwende dieselbe `.env` und denselben Projektnamen. `docker compose stop` hält die Dienste an. Der Befehl `docker compose down -v` löscht das Datenvolume.
 
+## Native iPhone-App
+
+Öffne `ios/Vision.xcodeproj` in Xcode. Trage in `ios/Vision.xcconfig` deine Apple-Team-ID unter `DEVELOPMENT_TEAM` und eine eigene eindeutige App-ID unter `VISION_BUNDLE_ID` ein. Xcode verwendet beides auch für die Kalender-Erweiterung. Wähle dein iPhone (iOS 17 oder neuer) und starte die App. Füge den privaten HTTPS-Einstiegslink deiner eigenen Installation ein.
+
+Im Tab **Apple Kalender** kannst du Termine anlegen, freie Zeiten suchen und die heutigen Termine als Live-Aktivität auf dem Sperrbildschirm anzeigen lassen. Termintitel lassen sich separat einblenden. Der automatische WhatsApp-Abgleich überspringt archivierte Chats einschließlich Sprachnachrichten.
+
 ## Eigene Konten
 
 Unter **Konten** richtest du deine eigenen Quellen ein. Gmail und Outlook benötigen eine eigene OAuth-App und die Freigabe durch den Kontoinhaber. ISIS und MOSES benötigen einen persönlichen Kalenderfeed oder einen unterstützten Import. Slack benötigt eine Leseberechtigung für den gewählten Kanal. WhatsApp-Chats kannst du als Export importieren. Für ein optionales verknüpftes WhatsApp-Servergerät verwende beim Start und bei Updates:

@@ -17,6 +17,20 @@ def received_at(timestamp):
     return timestamp / 1000 if timestamp >= 100_000_000_000 else timestamp
 
 
+def archived(client, chat):
+    settings = client.chat_settings.get_chat_settings
+    if settings(chat).Archived:
+        return True
+    # Archive actions and deliveries can use different IDs for the same direct chat.
+    if chat.Server == "lid":
+        other = client.get_pn_from_lid(chat)
+    elif chat.Server == "s.whatsapp.net":
+        other = client.get_lid_from_pn(chat)
+    else:
+        return False
+    return bool(other.User and settings(other).Archived)
+
+
 def ingest(client, event):
     from backend.db import Session, key
     from backend.queue import capture
@@ -25,7 +39,8 @@ def ingest(client, event):
     info, msg = event.Info, event.Message
     src = info.MessageSource
     if (not info.ID or src.Chat.Server not in {"g.us", "s.whatsapp.net", "lid"}
-            or event.IsViewOnce or event.IsViewOnceV2 or event.IsViewOnceV2Extension or event.IsEphemeral):
+            or event.IsViewOnce or event.IsViewOnceV2 or event.IsViewOnceV2Extension or event.IsEphemeral
+            or archived(client, src.Chat)):
         return
     text = msg.conversation or msg.extendedTextMessage.text
     kind = "chat"
@@ -52,7 +67,7 @@ def ingest(client, event):
     else:
         title = contact(chat, chat.User if src.IsFromMe else sender)
     with Session.begin() as db:
-        if current() != os.environ["VISION_DEVICE_ID"]:
+        if current() != os.environ["VISION_DEVICE_ID"] or archived(client, chat):
             return
         capture(db, "Privat", kind, info.ID, text[:32000], received_at(info.Timestamp),
                 {"thread": key("wa", chat.Server, chat.User), "thread_title": title,
@@ -122,6 +137,12 @@ def connect(device):
         info, msg = event.Info, event.Message
         if (event.IsEphemeral or event.IsViewOnce or event.IsViewOnceV2 or event.IsViewOnceV2Extension
                 or info.MessageSource.Chat.Server not in {"g.us", "lid", "s.whatsapp.net"} or not info.ID):
+            return
+        try:
+            if archived(client, info.MessageSource.Chat):
+                return
+        except Exception:
+            status("connected", message_error=True)
             return
         status("connected", last_received=int(time.time()))
         text = msg.conversation or msg.extendedTextMessage.text

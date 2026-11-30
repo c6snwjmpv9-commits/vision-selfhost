@@ -39,8 +39,18 @@ def test_device_event(sessions, monkeypatch):
     message = SimpleNamespace(conversation="Ich komme morgen zu dir.", HasField=lambda _: False)
     event = SimpleNamespace(Info=info, Message=message, IsViewOnce=False, IsViewOnceV2=False,
                             IsViewOnceV2Extension=False, IsEphemeral=False)
-    assert whatsapp_server.ingest(None, event)
-    assert whatsapp_server.ingest(None, event)
+    alias = SimpleNamespace(Server="lid", User="alias")
+    archived_ids = {"alias"}
+    client = SimpleNamespace(
+        chat_settings=SimpleNamespace(get_chat_settings=lambda j: SimpleNamespace(Archived=j.User in archived_ids)),
+        get_lid_from_pn=lambda _: alias,
+    )
+    assert not whatsapp_server.ingest(client, event)
+    with sessions() as db:
+        assert db.scalar(select(Source)) is None
+    archived_ids.clear()
+    assert whatsapp_server.ingest(client, event)
+    assert whatsapp_server.ingest(client, event)
     with sessions() as db:
         source = db.scalars(select(Source)).one()
         assert source.received_at == 1795872181
@@ -95,3 +105,39 @@ def test_chat_invitation_uses_activity_and_contact_as_title(sessions):
         assert proposal["appointment"]["title"] == "Treffen in der Bibliothek mit Alex"
         assert proposal["appointment"]["start"] == "2026-11-29T11:00:00+01:00"
         assert not db.scalar(select(Event))
+
+
+def test_mac_poll_skips_archived_and_drops_voice_retry(sessions, tmp_path, monkeypatch):
+    import sqlite3
+    from integrations import whatsapp_local as wa
+    from backend import db as storage
+
+    monkeypatch.setattr(wa, "Session", sessions)
+    monkeypatch.setattr(wa.speech, "transcribe", lambda _: (_ for _ in ()).throw(AssertionError("archived voice")))
+    stamp = storage.utc() - wa.APPLE_EPOCH
+    with sqlite3.connect(tmp_path / "ChatStorage.sqlite") as client:
+        client.executescript("""
+            CREATE TABLE zwachatsession(z_pk PRIMARY KEY, zpartnername, zsessiontype, zarchived);
+            CREATE TABLE zwamediaitem(z_pk PRIMARY KEY, zmedialocalpath);
+            CREATE TABLE zwamessage(z_pk INTEGER PRIMARY KEY, zstanzaid, zmessagedate,
+                zisfromme, zmessagetype, ztext, zchatsession, zpushname, zmediaitem);
+            INSERT INTO zwachatsession VALUES(1,'Gruppe',1,1),(2,'Kontakt',0,0);
+        """)
+        client.executemany("INSERT INTO zwamessage VALUES(?,?,?,0,?,'Termin morgen',?,NULL,NULL)",
+                           [(1,"active",stamp,0,2),(2,"archived",stamp,0,1),(3,"voice",stamp,3,1)])
+    identity = storage.key("Privat", "whatsapp-local")
+    with sessions.begin() as db:
+        db.add(storage.Account(id="Privat", provider="local", context="private", settings={}))
+        db.flush()
+        db.add(storage.Cursor(id=identity, account_id="Privat", status="whatsapp-local",
+                              payload={"audio_pending": {"3": 0}}))
+    wa.poll(tmp_path)
+    with sessions() as db:
+        assert db.get(storage.Cursor, identity).payload["audio_pending"] == {}
+        assert db.get(storage.Cursor, identity).payload["last"] == 3
+        assert len(db.scalars(select(Source)).all()) == 1
+    with sqlite3.connect(tmp_path / "ChatStorage.sqlite") as client:
+        client.execute("UPDATE zwachatsession SET zarchived=0")
+    wa.poll(tmp_path)
+    with sessions() as db:
+        assert len(db.scalars(select(Source)).all()) == 1

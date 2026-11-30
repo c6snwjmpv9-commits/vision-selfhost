@@ -1,0 +1,193 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 71;
+	objects = {
+A00000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = AgendaWidget; sourceTree = "<group>";};
+A00000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>";};
+A00000000000000000000003 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = AgendaWidget.appex; sourceTree = BUILT_PRODUCTS_DIR;};
+A00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000006; buildPhases = (A00000000000000000000005,); dependencies = (); fileSystemSynchronizedGroups = (A00000000000000000000001, A00000000000000000000002,); name = AgendaWidget; productName = AgendaWidget; productReference = A00000000000000000000003; productType = "com.apple.product-type.app-extension";};
+A00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+A00000000000000000000006 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000007, A00000000000000000000008,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+A00000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; INFOPLIST_FILE = AgendaExtension.plist; PRODUCT_NAME = AgendaWidget; PRODUCT_BUNDLE_IDENTIFIER = "$(VISION_BUNDLE_ID).agenda"; SKIP_INSTALL = YES; }; name = Debug;};
+A00000000000000000000008 = {isa = XCBuildConfiguration; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; INFOPLIST_FILE = AgendaExtension.plist; PRODUCT_NAME = AgendaWidget; PRODUCT_BUNDLE_IDENTIFIER = "$(VISION_BUNDLE_ID).agenda"; SKIP_INSTALL = YES; }; name = Release;};
+A00000000000000000000009 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A0000000000000000000000A,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0;};
+A0000000000000000000000A = {isa = PBXBuildFile; fileRef = A00000000000000000000003; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,);};};
+A0000000000000000000000B = {isa = PBXTargetDependency; target = A00000000000000000000004; targetProxy = A0000000000000000000000C;};
+A0000000000000000000000C = {isa = PBXContainerItemProxy; containerPortal = 100000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000004; remoteInfo = AgendaWidget;};
+
+
+/* Begin PBXFileReference section */
+		100000000000000000000006 /* Vision.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Vision.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000016 /* Vision.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Vision.xcconfig; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		100000000000000000000004 /* Vision */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Vision; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		100000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		100000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000001,
+				A00000000000000000000002,
+				100000000000000000000004 /* Vision */,
+				100000000000000000000003 /* Products */,
+				DA5BB81630BC5D0B00C73824 /* Recovered References */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000006 /* Vision.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DA5BB81630BC5D0B00C73824 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000016 /* Vision.xcconfig */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000005 /* Vision */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000011 /* Build configuration list for PBXNativeTarget "Vision" */;
+			buildPhases = (
+				100000000000000000000007 /* Sources */,
+				100000000000000000000008 /* Frameworks */,
+				100000000000000000000009 /* Resources */,
+				A00000000000000000000009,
+			);
+			buildRules = (
+			);
+			dependencies = (
+
+				A0000000000000000000000B,			);
+			fileSystemSynchronizedGroups = (
+
+				A00000000000000000000002,				100000000000000000000004 /* Vision */,
+			);
+			name = Vision;
+			productName = Vision;
+			productReference = 100000000000000000000006 /* Vision.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = 100000000000000000000010 /* Build configuration list for PBXProject "Vision" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = de;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				de,
+				Base,
+			);
+			mainGroup = 100000000000000000000002;
+			productRefGroup = 100000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+
+				A00000000000000000000004,				100000000000000000000005 /* Vision */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		100000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		100000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000016 /* Vision.xcconfig */;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		100000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000016 /* Vision.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		100000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		100000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		100000000000000000000010 /* Build configuration list for PBXProject "Vision" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000012 /* Debug */,
+				100000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000011 /* Build configuration list for PBXNativeTarget "Vision" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000014 /* Debug */,
+				100000000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 100000000000000000000001 /* Project object */;
+}

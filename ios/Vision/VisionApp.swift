@@ -1,0 +1,165 @@
+import SwiftUI
+import WebKit
+import Security
+
+@main
+struct VisionApp: App {
+    var body: some Scene {
+        WindowGroup {
+            TabView {
+                VisionDashboard()
+                    .tabItem { Label("Vision", systemImage: "bubble.left.and.bubble.right") }
+                AppleCalendarView()
+                    .tabItem { Label("Apple Kalender", systemImage: "calendar") }
+            }
+        }
+    }
+}
+
+private struct VisionDashboard: View {
+    @State private var address = EntryLink.load()
+    @State private var input = ""
+    @State private var error = ""
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        if let address {
+            ZStack {
+                DashboardBrowser(address: address, failed: $failed).id(attempt)
+                if failed {
+                    ContentUnavailableView {
+                        Label("Vision ist nicht erreichbar", systemImage: "wifi.exclamationmark")
+                    } actions: {
+                        Button("Erneut verbinden") { failed = false; attempt += 1 }
+                        Button("Zugangslink ändern") { self.address = nil; failed = false }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.background)
+                }
+            }
+        } else {
+            NavigationStack {
+                Form {
+                    Section("Dein privater Vision-Link") {
+                        SecureField("https://…", text: $input)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                        Button("Vision öffnen") {
+                            guard let url = EntryLink.validate(input) else {
+                                error = "Füge den vollständigen privaten Vision-Link mit /v/ ein."
+                                return
+                            }
+                            guard EntryLink.save(url) else {
+                                error = "Der Link konnte im Schlüsselbund nicht gespeichert werden."
+                                return
+                            }
+                            address = url
+                            input = ""
+                            error = ""
+                        }
+                        if !error.isEmpty { Text(error) }
+                    }
+                }
+                .navigationTitle("Vision verbinden")
+            }
+        }
+    }
+}
+
+private enum EntryLink {
+    static let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.jahnlabs.vision.entry",
+        kSecAttrAccount as String: "dashboard"
+    ]
+
+    static let allowedHosts = Bundle.main.object(forInfoDictionaryKey: "VisionAllowedHosts") as? [String] ?? []
+
+    static func validate(_ text: String) -> URL? {
+        guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme == "https", let host = parts.host, !host.isEmpty,
+              allowedHosts.isEmpty || allowedHosts.contains(host.lowercased()),
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.query == nil, parts.fragment == nil,
+              parts.percentEncodedPath.range(of: #"^/v/[A-Za-z0-9_-]{43,128}$"#, options: .regularExpression) != nil
+        else { return nil }
+        return parts.url
+    }
+
+    static func load() -> URL? {
+        // Xcode can provision the private link in the app's temporary container.
+        let setupFile = FileManager.default.temporaryDirectory.appendingPathComponent("vision-entry.txt")
+        if let text = try? String(contentsOf: setupFile, encoding: .utf8),
+           let url = validate(text), save(url) {
+            try? FileManager.default.removeItem(at: setupFile)
+            return url
+        }
+        var lookup = query
+        lookup[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(lookup as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data, let text = String(data: data, encoding: .utf8) else { return nil }
+        return validate(text)
+    }
+
+    static func save(_ url: URL) -> Bool {
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(url.absoluteString.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let result = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if result == errSecItemNotFound {
+            return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) == errSecSuccess
+        }
+        return result == errSecSuccess
+    }
+}
+
+private struct DashboardBrowser: UIViewRepresentable {
+    let address: URL
+    @Binding var failed: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(failed: $failed) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = true
+        view.load(URLRequest(url: address))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        @Binding var failed: Bool
+        init(failed: Binding<Bool>) { _failed = failed }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { failed = true }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            if navigationResponse.isForMainFrame, let response = navigationResponse.response as? HTTPURLResponse,
+               response.statusCode >= 400 {
+                failed = true
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if navigationAction.targetFrame == nil, let url = navigationAction.request.url,
+               url.scheme == "https" || url.scheme == "http" {
+                UIApplication.shared.open(url)
+            }
+            return nil
+        }
+    }
+}
