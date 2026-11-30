@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-type Status = {state: string; qr?: string[]; code?: string; last_message?: number; message_error?: boolean};
+type Status = {state: string; qr?: string[]; code?: string; last_received?: number; last_message?: number; message_error?: boolean};
 const labels: Record<string,string> = {
   off: "Noch kein Servergerät gekoppelt", starting: "Verbindung wird aufgebaut …",
   pair: "Kopplung am iPhone bestätigen", connected: "Servergerät verbunden",
@@ -42,8 +42,8 @@ export function WhatsAppDevice({token}: {token: string}) {
     finally {setBusy(false);}
   }
   if (["loading","unavailable"].includes(status.state)) return null;
-  return <details className="chat-import"><summary>WhatsApp auf dem Server</summary>
-    <p role="status">{labels[status.state] || "Status unbekannt"}</p>
+  return <details className="chat-import"><summary>WhatsApp-Verbindung · {labels[status.state] || "Unbekannt"}</summary>
+
     {status.state==="off" ? <form onSubmit={e=>{e.preventDefault();void change(true);}}>
       <p>Netcup wird über einen inoffiziellen Client als Gerät gekoppelt und verarbeitet neu zugestellte Einzel- und Gruppenchats sowie Sprachnachrichten. WhatsApp kann diesen Zugang einschränken.</p>
       <label>Eigene WhatsApp-Nummer mit Landesvorwahl (optional)<input type="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)}/></label>
@@ -53,7 +53,8 @@ export function WhatsAppDevice({token}: {token: string}) {
       {status.state==="pair" && <p>Öffne WhatsApp → Einstellungen → Verknüpfte Geräte → Gerät hinzufügen. Scanne den QR-Code oder wähle die Kopplung mit Telefonnummer und gib den angezeigten Code ein.</p>}
       {status.code && <p><strong>{status.code}</strong></p>}
       {status.qr && <svg role="img" aria-label="WhatsApp-Kopplungscode" width="248" height="248" viewBox={`-4 -4 ${status.qr.length+8} ${status.qr.length+8}`} shapeRendering="crispEdges"><rect x="-4" y="-4" width="120%" height="120%" fill="white"/><path fill="black" d={status.qr.flatMap((row,y)=>Array.from(row,(bit,x)=>bit==="1"?`M${x} ${y}h1v1h-1z`:"")).join("")}/></svg>}
-      {status.last_message && <p>Letzter Eingang: {new Date(status.last_message*1000).toLocaleString("de-DE")}</p>}
+      {!!status.last_received && <p>Letzter Empfang am Gerät: {new Date(status.last_received*1000).toLocaleString("de-DE")}</p>}
+      {!!status.last_message && <p>Zuletzt von Vision übernommen: {new Date(status.last_message*1000).toLocaleString("de-DE")}</p>}
       {status.message_error && <p>Eine Nachricht konnte nicht verarbeitet werden.</p>}
       <button disabled={busy} onClick={()=>void change(false)}>{status.state==="connected"?"Servergerät trennen":"Kopplung zurücksetzen"}</button>
       {status.state==="connected" && <p>Du kannst das Gerät jederzeit auch in WhatsApp abmelden.</p>}

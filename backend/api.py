@@ -389,6 +389,21 @@ def overview():
         return views.overview(db)
 
 
+@app.get("/v1/whatsapp-inbox", dependencies=[Depends(auth)])
+def whatsapp_inbox():
+    from .db import Source
+    with Session() as db:
+        rows = db.scalars(select(Source).where(
+            Source.source_type.in_(("chat", "voice")),
+            Source.meta["thread"].as_string().is_not(None),
+        ).order_by(Source.received_at.desc(), Source.id).limit(100))
+        return [{"id": row.id, "account_id": row.account_id, "body": row.text,
+                 "at": row.received_at, "thread_id": row.meta["thread"],
+                 "title": row.meta.get("thread_title") or "Unbenannter Chat",
+                 "sender": row.meta.get("sender"), "direction": row.meta.get("direction"),
+                 "kind": row.source_type} for row in rows]
+
+
 @app.put("/v1/briefing/muted/{source_id}", dependencies=[Depends(auth)])
 def mute_briefing_source(source_id: str):
     from .db import Cursor, Source

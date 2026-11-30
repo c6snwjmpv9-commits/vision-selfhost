@@ -847,3 +847,14 @@ dialog textarea { width: 100%; resize: vertical; }
   .morning .day-cover { margin-bottom:.85rem; }
   .morning .weekstrip button { min-height:44px; }
 }
+
+.wa-shortcut { margin-bottom: 1rem; min-height: 44px; }
+.wa-inbox { max-width: 52rem; margin-bottom: 1.5rem; }
+.wa-inbox label { display: grid; gap: .35rem; margin: 1rem 0; }
+.wa-thread { background: var(--paper); border: 1px solid var(--line); border-radius: .85rem; margin: .55rem 0; overflow: hidden; }
+.wa-thread summary { cursor: pointer; padding: 1rem; overflow-wrap: anywhere; }
+.wa-thread time { display: block; color: var(--muted); font-size: .85rem; }
+.wa-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .35rem; }
+.wa-thread ol { list-style: none; margin: 0; padding: 0 1rem; }
+.wa-thread li { padding: .8rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.wa-thread li p { white-space: pre-wrap; margin: .4rem 0; }

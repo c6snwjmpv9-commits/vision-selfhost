@@ -37,6 +37,7 @@ const academicNames: Record<string, string> = {
   exam_registration: "Prüfungsanmeldung",
 };
 type Item = {
+  thread_id?: string; sender?: string; direction?: string; kind?: string;
   feedback?: {id:string; kind:string; title:string};
   solution?: { step: string; prompt: string; reply?: string };
   academic_kind?: string;
@@ -92,7 +93,7 @@ const tabs = [
   "Offene Entscheidungen",
   "Entwürfe",
   "Konten",
-  "Chatimport",
+  "WhatsApp",
   "Benachrichtigungen",
 ];
 const resources = [
@@ -103,7 +104,7 @@ const resources = [
   "approvals",
   "drafts",
   "accounts",
-  "accounts",
+  "whatsapp-inbox",
   "notifications",
 ];
 const states: Record<string, string> = {
@@ -141,6 +142,40 @@ function localInputDate(value?: string) {
   const date = new Date(value);
   return Number.isNaN(+date) ? "" :
     new Date(+date - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function WhatsAppInbox({rows, ready}: {rows: Item[]; ready: boolean}) {
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLocaleLowerCase("de");
+  const conversations = new Map<string, Item[]>();
+  for (const row of rows) {
+    if (!row.thread_id || (term && ![row.title, row.sender, row.body].some(
+      value => value?.toLocaleLowerCase("de").includes(term)))) continue;
+    const key = JSON.stringify([row.account_id, row.thread_id]);
+    const messages = conversations.get(key);
+    if (messages) messages.push(row);
+    else conversations.set(key, [row]);
+  }
+  function author(row: Item) {
+    return row.direction === "outgoing" ? "Du" : row.sender || "Unbekannter Absender";
+  }
+  return <section className="wa-inbox" aria-label="Erfasste Gespräche">
+    <h2>Deine Chats</h2>
+    <p>Hier findest du die letzten 100 von Vision übernommenen Nachrichten.</p>
+    <label>Chats durchsuchen<input type="search" value={query} placeholder="Chat, Person oder Nachricht" onChange={e=>setQuery(e.target.value)}/></label>
+    {Array.from(conversations, ([key, messages]) => {
+      const first = messages[0];
+      return <details key={key} className="wa-thread">
+        <summary><strong>{first.title}</strong><time>{dateLabel(new Date(first.at! * 1000).toISOString())}</time>
+          <span className="wa-preview">{author(first)} · {first.body}</span></summary>
+        <ol>{messages.map(message=><li key={message.id}>
+          <strong>{author(message)}</strong> · {message.kind === "voice" ? "Sprachnachricht · Transkript" : "Textnachricht"}
+          <time>{dateLabel(new Date(message.at! * 1000).toISOString())}</time>
+          <p>{message.body}</p></li>)}</ol>
+      </details>;
+    })}
+    {ready && !conversations.size && <p role="status">{term ? "Keine passende Nachricht gefunden." : "Vision hat noch keine Chatnachrichten übernommen."}</p>}
+  </section>;
 }
 
 function App() {
@@ -786,6 +821,7 @@ function App() {
           )}
           {demo && <span className="mode">Demodaten</span>}
         </header>
+        {tab === 0 && <button className="wa-shortcut" onClick={()=>setTab(7)}>WhatsApp-Eingang öffnen →</button>}
         {tab === 6 && <InstallApp />}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
@@ -847,14 +883,16 @@ function App() {
             <button onClick={() => setTab(7)}>Zum Chat-Eingang</button>
           </details></div>
         )}
-        {tab === 7 && (
+        {tab === 7 && <>
+          <WhatsAppInbox rows={items} ready={!loading && !!lastLoaded}/>
+          <WhatsAppDevice token={token}/>
           <ChatImport
             sessionFetch={sessionFetch}
             token={token}
             accounts={chatAccounts}
-            onSaved={setNotice}
+            onSaved={text=>{setNotice(text);reload.current();}}
           />
-        )}
+        </>}
         {tab === 4 && !focused && (
           <div className="filters">
             <label>Bereich
@@ -975,7 +1013,9 @@ function App() {
                           {(i.due || i.start) && (
                             <span>{dateLabel(i.due || i.start)}</span>
                           )}
-                          {i.origin?.sender && <span>{i.origin.sender}</span>}
+                          {i.origin && <span>{["chat","voice"].includes(i.origin.type) && i.origin.thread
+                            ? [i.origin.thread, i.origin.sender !== i.origin.thread && i.origin.sender].filter(Boolean).join(" · ")
+                            : i.origin.sender}</span>}
                           {i.feedback && i.source_id && <button className="feedback-link" disabled={writingPreference}
                             onClick={()=>void preference(i.source_id!)}>{i.feedback.kind === "chat" ? "Diesen Chat im Überblick ausblenden" : i.feedback.kind === "sender" ? "Diesen Absender im Überblick ausblenden" : "Diese Nachricht ausblenden"}</button>}
                         </div>

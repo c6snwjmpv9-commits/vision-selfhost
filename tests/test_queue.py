@@ -85,3 +85,20 @@ def test_morning_preferences_apply_to_future_messages_without_hiding_deadlines(s
         assert len(c.get("/v1/approvals").json()) == 2
         c.delete("/v1/briefing/muted/" + pref["id"]).raise_for_status()
         assert len(c.get("/v1/overview").json()["decisions"]) == 2
+
+
+def test_whatsapp_inbox_only_returns_chat_sources_with_thread(sessions, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import api
+    monkeypatch.setattr(api, "Session", sessions)
+    monkeypatch.setenv("APP_AUTH_MODE", "bearer")
+    monkeypatch.setenv("APP_AUTH_TOKEN", "t" * 40)
+    with sessions.begin() as db:
+        for i, (kind, meta) in enumerate([("chat", {"thread":"abc"}), ("voice", {"thread":"abc"}),
+                                          ("mail", {"thread":"other"}), ("voice", {})]):
+            capture(db, "a", kind, str(i), "Beispiel", 1700000000 + i, meta)
+    with TestClient(api.app) as c:
+        assert c.get("/v1/whatsapp-inbox").status_code in (401, 403)
+        items = c.get("/v1/whatsapp-inbox", headers={"Authorization":"Bearer " + "t"*40}).json()
+        assert [row["kind"] for row in items] == ["voice", "chat"]
+        assert all(row["thread_id"] == "abc" for row in items)
