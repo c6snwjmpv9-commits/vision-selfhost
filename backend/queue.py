@@ -1,5 +1,5 @@
 from sqlalchemy import select
-from .db import Account, Audit, Event, Fact, Job, Source, key, utc
+from .db import Account, Approval, Audit, Event, Fact, Job, Source, key, utc
 
 
 def capture(db, account_id, kind, item_id, text, received, meta=None):
@@ -52,11 +52,9 @@ def capture(db, account_id, kind, item_id, text, received, meta=None):
         ):
             e.status = "review"
 
-        from .db import Approval
-
         for a in db.scalars(
             select(Approval).where(
-                Approval.source_id == source.id, Approval.status == "pending"
+                Approval.source_id == source.id, Approval.status.in_(["pending", "deferred"])
             )
         ):
             a.status = "superseded"
@@ -95,6 +93,8 @@ def record(db, model, source, payload, status="open", slot=""):
     if item is None:
         item = model(id=rid, account_id=source.account_id, source_id=source.id)
         db.add(item)
+    elif model == Approval and item.status == "deferred" and status == "pending":
+        status = "deferred"
     elif model == Event and "_calendar_edit" in item.payload:
         payload = {**payload, "_calendar_edit": item.payload["_calendar_edit"]}
     item.payload, item.status = payload, status

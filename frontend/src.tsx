@@ -110,6 +110,7 @@ const states: Record<string, string> = {
   confirmed_done: "Abgabe bestätigt",
   simulated: "Simuliert",
   pending: "Zur Prüfung",
+  deferred: "Zurückgestellt",
   unknown: "Erledigung offen",
   local: "Lokaler Entwurf",
   manual_done: "Erledigt",
@@ -150,6 +151,8 @@ function App() {
     [groups, setGroups] = useState<Record<string, Item[]>>({}),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
+  const [decisionArea, setDecisionArea] = useState("");
+  const [deferred, setDeferred] = useState(false);
   const [filter, setFilter] = useState(""),
     [status, setStatus] = useState(""),
     [due, setDue] = useState(""),
@@ -287,7 +290,7 @@ function App() {
       try {
         const accountsRequest = api("accounts");
         const [data, accounts] = await Promise.all([
-          resources[tab] === "accounts" ? accountsRequest : api(resources[tab]),
+          resources[tab] === "accounts" ? accountsRequest : api(tab === 4 && deferred ? "approvals/deferred" : resources[tab]),
           accountsRequest,
         ]);
         if (!active) return;
@@ -313,7 +316,7 @@ function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [token, tab, version]);
+  }, [token, tab, version, deferred]);
   async function act(path: string, body?: unknown) {
     try {
       await api(path, "POST", body);
@@ -613,11 +616,14 @@ function App() {
             <button className="primary" onClick={() => void openDecision(i)}>
               {i.appointment ? "Termin annehmen" : "Aktion prüfen"}
             </button>{" "}
+            <button onClick={() => act("approvals/" + i.id + "/shelf", { deferred: true })}>Zurückstellen</button>
             <button onClick={() => act("approvals/" + i.id + "/reject")}>
               Ablehnen
             </button>
           </div>
         )}
+        {tab === 4 && i.status === "deferred" &&
+          <button onClick={() => act("approvals/" + i.id + "/shelf", { deferred: false })}>Wieder öffnen</button>}
       </article>
     );
   }
@@ -664,9 +670,13 @@ function App() {
         </div>
       </main>
     );
+  function area(item: Item) {
+    const value = contexts[item.account_id || ""] || item.context || "";
+    return contextNames[value] ? value : "other";
+  }
   const listed = items.filter((i) =>
     tab === 8 ? i.status === "delivered" : tab === 4
-      ? i.status === "pending"
+      ? i.status === (deferred ? "deferred" : "pending") && (!decisionArea || area(i) === decisionArea)
       : tab !== 2 ||
         ((!filter || contexts[i.account_id || ""] === filter) &&
           (!status || i.status === status) &&
@@ -674,21 +684,6 @@ function App() {
           (!course || i.course?.toLowerCase().includes(course.toLowerCase())) &&
           (!due || (i.due || "9999").slice(0, 10) <= due)),
   );
-  const decisionGroups = new Map([
-    ["WhatsApp", [] as Item[]],
-    ["Universität", [] as Item[]],
-    ["Privat", [] as Item[]],
-    ["Geschäft und Arbeit", [] as Item[]],
-  ]);
-  if (tab === 4) {
-    for (const item of listed) {
-      const context = contexts[item.account_id || ""];
-      const category = ["chat", "voice"].includes(item.origin?.type || "")
-        ? "WhatsApp" : context === "university" ? "Universität"
-        : context === "work" || context === "business" ? "Geschäft und Arbeit" : "Privat";
-      decisionGroups.get(category)?.push(item);
-    }
-  }
   return (
     <div className="layout">
       <aside>
@@ -815,6 +810,22 @@ function App() {
             accounts={chatAccounts}
             onSaved={setNotice}
           />
+        )}
+        {tab === 4 && (
+          <div className="filters">
+            <label>Bereich
+              <select value={decisionArea} onChange={e => setDecisionArea(e.target.value)}>
+                <option value="">Alle Bereiche</option>
+                {Object.entries(contextNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                {items.some(i => area(i) === "other") &&
+                  <option value="other">Sonstige</option>}
+              </select>
+            </label>
+            <div className="switch" role="group" aria-label="Entscheidungsstatus">
+              <button aria-pressed={!deferred} onClick={() => setDeferred(false)}>Offen</button>
+              <button aria-pressed={deferred} onClick={() => setDeferred(true)}>Zurückgestellt</button>
+            </div>
+          </div>
         )}
         {tab === 2 && (
           <div className="filters">
@@ -953,14 +964,7 @@ function App() {
             }} />
           ) : (
             <section className="records">
-              {listed.length ? (tab === 4
-                ? Array.from(decisionGroups, ([title, decisions]) => decisions.length > 0 && (
-                    <section key={title} className="decision-group" aria-label={title}>
-                      <h2>{title}</h2>
-                      {decisions.map(card)}
-                    </section>
-                  ))
-                : listed.map(card)) : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <div><h2>Keine offenen Entscheidungen</h2><p>Sobald eine ausgewertete Nachricht eine Rückfrage ergibt, erscheint sie hier mit ihrer Quelle.</p><button onClick={() => setTab(6)}>Konten ansehen</button></div> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : "Keine Einträge."}</p>}
+              {listed.length ? listed.map(card) : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : "Keine Einträge."}</p>}
             </section>
           ))}
         {editingDraft && (

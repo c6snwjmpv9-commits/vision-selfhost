@@ -573,6 +573,31 @@ def complete(identity: str):
     return {"status": "manual_done"}
 
 
+@app.get("/v1/approvals/deferred", dependencies=[Depends(trusted_read)])
+def deferred_approvals():
+    with Session() as db:
+        return views.items(db, Approval, deferred=True)
+
+
+class DecisionShelf(BaseModel):
+    deferred: bool
+
+
+@app.post("/v1/approvals/{identity}/shelf", dependencies=[Depends(auth)])
+def move_decision(identity: str, choice: DecisionShelf):
+    with Session.begin() as db:
+        a = db.get(Approval, identity, with_for_update=True)
+        if not a or a.status not in {"pending", "deferred"}:
+            raise HTTPException(409)
+        target = "deferred" if choice.deferred else "pending"
+        if a.status != target:
+            a.status = target
+            a.payload = {k: v for k, v in a.payload.items() if k != "_challenge"}
+            db.add(Audit(account_id=a.account_id, source_id=a.source_id,
+                         action="move_decision", result=target))
+    return {"status": target}
+
+
 @app.post("/v1/approvals/{identity}/challenge", dependencies=[Depends(auth)])
 def challenge(identity: str):
     with Session.begin() as db:

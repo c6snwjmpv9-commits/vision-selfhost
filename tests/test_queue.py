@@ -28,3 +28,31 @@ def test_failure_recovers(sessions):
         assert j.status == "FAILED_RETRYABLE"
         j.available = 0
     assert run_one(sessions)
+
+
+def test_deferred_decision_survives_retry_and_can_be_restored(sessions, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import api
+    from backend.db import Approval
+    from backend.queue import record
+
+    monkeypatch.setattr(api, "Session", sessions)
+    monkeypatch.setenv("APP_AUTH_MODE", "bearer")
+    monkeypatch.setenv("APP_AUTH_TOKEN", "t" * 40)
+    with sessions.begin() as db:
+        src = capture(db, "a", "chat", "shelf", "Eine Entscheidung", 1796000000)
+        payload = {"kind": "task", "title": "Entscheidung"}
+        identity = record(db, Approval, src, payload, "pending").id
+        source_id = src.id
+    with TestClient(api.app, headers={"Authorization": "Bearer " + "t" * 40}) as c:
+        path = "/v1/approvals/" + identity
+        c.post(path + "/shelf", json={"deferred": True}).raise_for_status()
+        with sessions.begin() as db:
+            from backend.db import Source
+            record(db, Approval, db.get(Source, source_id), payload, "pending")
+        assert c.get("/v1/approvals").json() == []
+        assert c.get("/v1/overview").json()["decisions"] == []
+        assert c.get("/v1/approvals/deferred").json()[0]["id"] == identity
+        assert c.post(path + "/challenge").status_code == 409
+        c.post(path + "/shelf", json={"deferred": False}).raise_for_status()
+        assert c.get("/v1/approvals").json()[0]["id"] == identity

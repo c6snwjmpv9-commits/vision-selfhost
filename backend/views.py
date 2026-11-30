@@ -17,7 +17,7 @@ def delivered_notices():
             .order_by(at.desc(), Notification.id.desc()))
 
 
-def items(db, model, limit=500):
+def items(db, model, limit=500, *, deferred=False):
     missing = (
         {
             sid
@@ -44,7 +44,7 @@ def items(db, model, limit=500):
             Source.received_at.desc().nulls_last(), Draft.id,
         )
     if model == Approval:
-        query = query.where(Approval.status == "pending")
+        query = query.where(Approval.status == ("deferred" if deferred else "pending"))
     if model == Task:
         # ISIS also exports historical opening events without a submission deadline.
         zone = ZoneInfo("Europe/Berlin")
@@ -93,7 +93,7 @@ def items(db, model, limit=500):
             .order_by(Source.received_at.desc().nulls_last(), Approval.id)
         )
         records = list(islice((r for r, context, received in rows
-                               if current(context, r.payload, received)), limit))
+                               if deferred or current(context, r.payload, received)), limit))
     else:
         records = list(db.scalars(query.limit(limit)))
     relevant = model in {Approval, Task, Event}
