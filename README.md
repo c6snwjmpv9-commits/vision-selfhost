@@ -2,6 +2,8 @@
 
 Vision ist ein persönlicher Kalender mit Aufgaben, offenen Entscheidungen, Chatimport und Spracheingabe. Eine Installation ist für eine Person ausgelegt. Sie startet mit leeren Bereichen und eigenen Zugangsdaten.
 
+Du betreibst Vision in eigener Verantwortung. Prüfe automatisch erkannte Termine und Fristen, bevor du dich darauf verlässt. Einzelheiten zu Nutzungsrechten und Haftung findest du in den [Nutzungshinweisen](NUTZUNG.txt).
+
 ## Erste Installation
 
 Du brauchst Docker mit Compose v2 und Python 3 auf einem Linux-Server oder Mac. Entpacke das ZIP in ein eigenes Verzeichnis. Öffne dort ein Terminal und führe aus:
@@ -47,5 +49,3 @@ python3.13 -m venv .venv
 npm --prefix frontend ci
 npm --prefix frontend run build
 ```
-
-Die Nutzungsfreigabe steht in [NUTZUNG.txt](NUTZUNG.txt).

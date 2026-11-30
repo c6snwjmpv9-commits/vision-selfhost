@@ -6,3 +6,32 @@ eigene Version ändern und weiterentwickeln.
 
 Softwarepakete und Modelle von Drittanbietern unterliegen ihren jeweiligen
 Lizenzbedingungen.
+
+Eigenverantwortlicher Betrieb
+
+Wenn du Vision selbst hostest, bist du für deine Installation, eigene Änderungen,
+die Freigabe von Zugängen und die rechtmäßige Verarbeitung der von dir
+eingebundenen Daten verantwortlich. Das gilt auch, wenn du Vision für andere
+betreibst. Automatisch erkannte Termine und Fristen können fehlen oder falsch
+sein. Prüfe wichtige Angaben anhand der ursprünglichen Nachricht oder Einladung.
+
+Haftung
+
+JahnLabs stellt den Quellcode unentgeltlich bereit und übernimmt keine Garantie
+für Fehlerfreiheit, Verfügbarkeit oder Eignung für einen bestimmten Zweck.
+
+Für Schäden, die allein durch Änderungen Dritter, eine fehlerhafte Einrichtung
+durch den Betreiber oder einen Missbrauch durch Nutzer entstehen, haftet
+JahnLabs nicht.
+
+Bei einfacher Fahrlässigkeit haftet JahnLabs nur für die Verletzung einer
+wesentlichen Vertragspflicht. Das ist eine Pflicht, deren Erfüllung die
+vereinbarte Nutzung überhaupt ermöglicht und auf deren Einhaltung du regelmäßig
+vertrauen darfst. In diesem Fall ist die Haftung auf den bei Vertragsschluss
+vorhersehbaren, vertragstypischen Schaden begrenzt.
+
+Diese Beschränkungen gelten weder bei Vorsatz oder grober Fahrlässigkeit noch
+bei Schäden aus der Verletzung von Leben, Körper oder Gesundheit. Sie gelten
+auch nicht bei arglistigem Verschweigen eines Mangels, im Umfang einer
+ausdrücklich übernommenen Garantie oder soweit zwingende gesetzliche
+Vorschriften, insbesondere das Produkthaftungsgesetz, eine Haftung vorsehen.
