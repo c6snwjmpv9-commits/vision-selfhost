@@ -7,6 +7,20 @@ from sqlalchemy import or_, select
 from .db import Account, Approval, Cursor, Draft, Event, Task, Notification, key
 
 
+def upcoming(value, now):
+    if not value:
+        return True
+    try:
+        instant = datetime.fromisoformat(value)
+        if len(value) == 10:
+            return instant.date() >= now.date()
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=now.tzinfo)
+        return instant > now
+    except (ValueError, TypeError):
+        return False
+
+
 def delivered_notices():
     hours = Notification.payload["hours"].as_integer()
     at = Notification.payload["at"].as_float()
@@ -17,16 +31,10 @@ def delivered_notices():
             .order_by(at.desc(), Notification.id.desc()))
 
 
-def items(db, model, limit=500, *, deferred=False):
-    missing = (
-        {
-            sid
-            for row in db.scalars(select(Cursor).where(Cursor.status == "coverage"))
-            for sid in row.payload.get("missing", [])
-        }
-        if model in {Task, Event}
-        else set()
-    )
+def items(db, model, limit=500, *, deferred=False, now=None):
+    coverage = [c.payload for c in db.scalars(select(Cursor).where(Cursor.status == "coverage"))]
+    missing = {sid for report in coverage for sid in report.get("missing", [])}
+    ignored = {sid for report in coverage for sid in report.get("ignored", [])}
     from .db import Source
 
     from .places import details, index, resolve
@@ -45,36 +53,33 @@ def items(db, model, limit=500, *, deferred=False):
         )
     if model == Approval:
         query = query.where(Approval.status == ("deferred" if deferred else "pending"))
+    if ignored:
+        query = query.where(or_(model.source_id.is_(None), model.source_id.not_in(ignored)))
     if model == Task:
-        # ISIS also exports historical opening events without a submission deadline.
-        zone = ZoneInfo("Europe/Berlin")
-        lookback = os.getenv("VISION_TASK_LOOKBACK_DAYS", "30")
-        cutoff = None if lookback == "all" else datetime.now(zone).date() - timedelta(days=int(lookback))
-
-        def recent(provider, due, start):
-            value = due or start
-            if cutoff is None or provider != "isis" or not value:
+        now = now or datetime.now(ZoneInfo("Europe/Berlin"))
+        history = os.getenv("VISION_TASK_LOOKBACK_DAYS", "30")
+        def visible_task(record, context, start):
+            value = record.payload.get("due") or start
+            if context != "university" or upcoming(value, now):
                 return True
-            try:
-                instant = datetime.fromisoformat(value)
-            except (TypeError, ValueError):
-                return True
-            return (instant.astimezone(zone) if instant.tzinfo else instant).date() >= cutoff
+            if record.status not in {"manual_done", "confirmed_done"}:
+                return False
+            return history == "all" or upcoming(value, now - timedelta(days=int(history)))
 
-        rows = db.execute(query.add_columns(Account.provider, Source.meta["start"].as_string())
+        rows = db.execute(query.add_columns(Account.context, Source.meta["start"].as_string())
                           .join(Account, Account.id == Task.account_id)
                           .outerjoin(Source, Source.id == Task.source_id)
-                          .where(Task.status.not_in(("linked", "withdrawn"))))
-        records = list(islice((r for r, provider, start in rows
-                               if recent(provider, r.payload.get("due"), start)), limit))
+                          .where(Task.status.not_in(("linked", "withdrawn")))
+                          .order_by(Task.payload["due"].as_string().asc().nulls_last(), Task.id))
+        records = list(islice((r for r, context, start in rows if visible_task(r, context, start)), limit))
     elif model == Approval:
         zone = ZoneInfo("Europe/Berlin")
-        now = datetime.now(zone)
+        now = now or datetime.now(zone)
         year, month = now.year, now.month
         semester_start = date(year, 10 if month >= 10 else 4, 1) if month >= 4 else date(year - 1, 10, 1)
 
         def current(context, payload, received):
-            value = payload.get("end") or payload.get("start")
+            value = payload.get("due") or payload.get("end") or payload.get("start")
             try:
                 if value:
                     instant = datetime.fromisoformat(value)
@@ -93,7 +98,7 @@ def items(db, model, limit=500, *, deferred=False):
             .order_by(Source.received_at.desc().nulls_last(), Approval.id)
         )
         records = list(islice((r for r, context, received in rows
-                               if deferred or current(context, r.payload, received)), limit))
+                               if r.source_id not in missing and (deferred or current(context, r.payload, received))), limit))
     else:
         records = list(db.scalars(query.limit(limit)))
     relevant = model in {Approval, Task, Event}
@@ -252,22 +257,21 @@ def overview(db, day=None):
     ]
     order = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
     tasks.sort(key=lambda t: (order.get(t.get("priority"), 2), t.get("due") or "9999"))
+    now = datetime.now(zone)
+    academic = set(db.scalars(select(Account.id).where(Account.context == "university")))
+    deadlines = sorted((t for t in tasks if t["account_id"] in academic and t.get("due")
+                        and not t["coverage_uncertain"] and upcoming(t["due"], now)), key=lambda t: t["due"])
+    deadline_ids = {t["id"] for t in deadlines}
+    reviewed = set(db.scalars(select(Approval.source_id).where(Approval.source_id.is_not(None))))
     return {
         "agenda": [e for e in calendar_entries(db) if today(e)],
-        "tasks": tasks[:3],
-        "deadlines": sorted(
-            [
-                t
-                for t in tasks
-                if t.get("due")
-                and db.get(Account, t["account_id"]).context == "university"
-            ],
-            key=lambda t: t["due"],
-        )[:4],
+        "tasks": [t for t in tasks if t["id"] not in deadline_ids and not t["coverage_uncertain"]][:3],
+        "deadlines": deadlines[:4],
         "decisions": [a for a in items(db, Approval) if a["status"] == "pending"],
         "drafts": items(db, Draft),
         "accounts": accounts(db),
         "notices": [{k: n.get(k) for k in ("id", "account_id", "title", "at", "status")}
                     for n in items(db, Notification)[:12]],
-        "conflicts": [e for e in items(db, Event) if e["status"] == "review"],
+        "conflicts": [e for e in items(db, Event) if e["status"] == "review" and e["source_id"] not in reviewed
+                      and not e["coverage_uncertain"] and e.get("start") and upcoming(e.get("end") or e["start"], now)],
     }

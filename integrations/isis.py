@@ -113,6 +113,11 @@ def ingest(db, account, data, reference=None):
         raise ValueError("Kein vollständiger Kalenderfeed")
     kind = "moses" if account.provider == "moses" else "isis"
     seen = set()
+    ignored = set()
+    today = (reference or datetime.now(ZONE)).date().isoformat()
+    pause = account.settings.get("course_pause", {})
+    terms = pause.get("terms", []) if pause.get("from", "") <= today < pause.get("until", "") else []
+    matcher = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, terms)) + r")(?!\w)", re.I) if terms else None
     for item in occurrences(cal, reference or datetime.now(ZONE)):
         if item.name not in ("VEVENT", "VTODO"):
             continue
@@ -120,6 +125,12 @@ def ingest(db, account, data, reference=None):
         if not uid:
             raise ValueError("UID fehlt")
         identity = key(uid, field(item, "RECURRENCE-ID"))
+        category_field = item.get("CATEGORIES")
+        course = field(item, "X-MOODLE-COURSE-NAME") or (
+            category_field.to_ical().decode() if hasattr(category_field, "to_ical") else None)
+        if matcher and matcher.search((course or "") + " " + (field(item, "SUMMARY") or "")):
+            ignored.add(key(account.id, kind, identity))
+            continue
         seen.add(identity)
         original = db.get(Source, key(account.id, kind, identity))
         sequence = int(item.get("SEQUENCE", 0))
@@ -168,16 +179,27 @@ def ingest(db, account, data, reference=None):
             recurrence_id=field(item, "RECURRENCE-ID"),
             rrule=item["RRULE"].to_ical().decode() if item.get("RRULE") else None,
             status=field(item, "STATUS"),
-            course=field(item, "X-MOODLE-COURSE-NAME"),
+            course=course,
             module=field(item, "X-MOODLE-MODULE-NAME"),
             source_url=safe_link(field(item, "URL")) if kind == "isis" else None,
         )
+        body = title + "\n" + (field(item, "DESCRIPTION") or "")
+        # Export timestamps can change on every download. Only material changes
+        # should reopen a decision. Course metadata can be enriched in place.
+        bookkeeping = {"stamp", "sequence", "course"}
+        if original and original.text == body and all(
+            original.meta.get(k) == meta.get(k) for k in (original.meta.keys() | meta.keys()) - bookkeeping
+        ):
+            if original.meta != meta:
+                original.meta = meta
+                original.content_hash = key(body, meta)
+            continue
         capture(
             db,
             account.id,
             kind,
             identity,
-            title + "\n" + (field(item, "DESCRIPTION") or ""),
+            body,
             utc(),
             meta,
         )
@@ -194,11 +216,16 @@ def ingest(db, account, data, reference=None):
     if not report:
         report = Cursor(id=sid, account_id=account.id, status="coverage")
         db.add(report)
-    report.payload = {"missing": missing, "checked_at": utc()}
+    if terms:
+        ignored.update(set((report.payload or {}).get("ignored", [])) & set(missing))
+    report.payload = {"ignored": sorted(ignored), "missing": missing, "checked_at": utc()}
     return len(seen)
 
 
 def materialize(db, source):
+    coverage = db.get(Cursor, key(source.account_id, "isis-coverage"))
+    if coverage and source.id in coverage.payload.get("ignored", []):
+        return "IGNORED"
     m = source.meta
     due = m["due"]
     state = (

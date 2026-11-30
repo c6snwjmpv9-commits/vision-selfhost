@@ -774,3 +774,39 @@ dialog label { display: grid; gap: .3rem; }
 
 .draft-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 dialog textarea { width: 100%; resize: vertical; }
+
+.day-cover {
+  background: linear-gradient(115deg, #172844 10%, #174d58 70%, #2b756b);
+}
+.day-cover .folds { opacity: .32; }
+.grid { align-items: start; }
+.panel-deadlines {
+  grid-column: 1/-1;
+  background: #fff9ed;
+  border-color: #e3cfac;
+}
+.panel-deadlines .panel-title > span { background: #f2dfbd; color: #5d3c0d; }
+.deadline-focus {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: .6rem 0 1rem;
+}
+.deadline-focus h3 { margin: 0 0 .2rem; font-size: clamp(1.2rem, 2.6vw, 1.8rem); line-height: 1.2; }
+.deadline-focus time { color: #634e35; }
+.deadline-date {
+  flex: 0 0 4.5rem;
+  display: grid;
+  justify-items: center;
+  border-radius: .75rem;
+  background: #563d23;
+  color: #fff7e7;
+  padding: .55rem .3rem;
+  line-height: 1.1;
+}
+.deadline-date strong { font-size: 2.2rem; font-variant-numeric: tabular-nums; }
+.deadline-date span { font-size: .8rem; margin-top: .15rem; }
+.panel-agenda { border-left: .3rem solid #36766c; }
+.panel-decisions { border-left: .3rem solid #6861a3; }
+.quick-note { grid-column: 1/-1; }
+.quick-note summary { cursor: pointer; font-weight: 600; padding: .75rem 0; }

@@ -24,7 +24,7 @@ def main():
     hide_lectures = input("Vorlesungen ausblenden? [j/N] ").strip().casefold()
     if hide_lectures not in {"", "j", "ja", "n", "nein"}:
         raise SystemExit("Bitte mit j oder n antworten.")
-    recent = input("ISIS-Aufgaben wie viele Tage rückwirkend anzeigen? Enter für alle: ").strip()
+    recent = input("Erledigte Uni-Aufgaben wie viele Tage rückwirkend anzeigen? Enter für alle: ").strip()
     if recent and (not recent.isascii() or not recent.isdigit() or len(recent) > 5):
         raise SystemExit("Bitte eine ganze Zahl von 0 bis 99999 eingeben.")
     token = secrets.token_urlsafe(32) if base != local else ""

@@ -748,11 +748,11 @@ function App() {
           )}
           {demo && <span className="mode">Demodaten</span>}
         </header>
-        {(tab === 0 || tab === 6) && <InstallApp />}
+        {tab === 6 && <InstallApp />}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
         {loading && <p>Lädt …</p>}
-        {tab === 0 && <Dictation token={token} request={sessionFetch} saved={event=>{setTab(event?1:2);refresh(v=>v+1);}}/>}
+
         {tab === 6 && (
           <div className="connection-list">
           <details className="chat-import" open={openIsis} onToggle={e => setOpenIsis(e.currentTarget.open)}><summary>ISIS verbinden</summary>
@@ -837,7 +837,7 @@ function App() {
               >
                 <option value="">Alle</option>
                 {Array.from(new Set(Object.values(contexts))).map((c) => (
-                  <option key={c}>{c}</option>
+                  <option key={c} value={c}>{contextNames[c] || c}</option>
                 ))}
               </select>
             </label>
@@ -893,16 +893,16 @@ function App() {
           (tab === 0 ? (
             <div className="grid">
               {Object.entries({
-                agenda: "Tagesagenda",
-                tasks: "Nächste Schritte",
-                deadlines: "Uni-Fristen",
+                deadlines: "Nächste Uni-Fristen",
+                agenda: "Heute im Kalender",
+                tasks: "Weitere Aufgaben",
                 decisions: "Offene Entscheidungen",
                 conflicts: "Kalenderprüfung",
                 notices: "Benachrichtigungen",
               })
                 .filter(
                   ([k]) =>
-                    ["agenda", "tasks", "decisions"].includes(k) ||
+                    k === "agenda" ||
                     groups[k]?.length,
                 )
                 .map(([k, title]) => (
@@ -911,8 +911,17 @@ function App() {
                       <h2>{title}</h2>
                       <span>{groups[k]?.length || 0}</span>
                     </div>
+                    {k === "deadlines" && groups[k]?.[0]?.due && (
+                      <div className="deadline-focus">
+                        <div className="deadline-date">
+                          <strong>{new Intl.DateTimeFormat("de-DE", {day:"2-digit", timeZone:"Europe/Berlin"}).format(new Date(groups[k][0].due))}</strong>
+                          <span>{new Intl.DateTimeFormat("de-DE", {month:"short", timeZone:"Europe/Berlin"}).format(new Date(groups[k][0].due))}</span>
+                        </div>
+                        <div><h3>{groups[k][0].title}</h3><time>{dateLabel(groups[k][0].due)}</time></div>
+                      </div>
+                    )}
                     {groups[k]?.length ? (
-                      groups[k].slice(0, 4).map((i) => (
+                      groups[k].slice(k === "deadlines" ? 1 : 0, 4).map((i) => (
                         <div key={i.id} className="overview-row">
                           <strong>{i.appointment?.title || i.title}</strong>
                           {(i.due || i.start) && (
@@ -936,11 +945,15 @@ function App() {
                       ) && (
                         <button
                           className="overview-link"
-                          onClick={() =>
+                          onClick={() => {
+                            if (k === "deadlines" || k === "tasks") {
+                              setFilter(k === "deadlines" ? "university" : "");
+                              setAcademicFilter(""); setStatus(""); setCourse(""); setDue("");
+                            }
                             setTab(
                               k === "notices" ? 8 : k === "decisions" ? 4 : k === "agenda" ? 1 : 2,
-                            )
-                          }
+                            );
+                          }}
                         >
                           {k === "notices" ? "Alle Benachrichtigungen" : k === "decisions"
                             ? "Entscheidungen prüfen"
@@ -951,6 +964,10 @@ function App() {
                       )}
                   </section>
                 ))}
+              <details className="quick-note">
+                <summary>Sprachnotiz aufnehmen</summary>
+                <Dictation token={token} request={sessionFetch} saved={event=>{setTab(event?1:2);refresh(v=>v+1);}}/>
+              </details>
             </div>
           ) : tab === 7 ? null : tab === 1 ? (
             <Calendar initialDay={calendarDay} items={items} detail={card} update={async (id, changes) => {

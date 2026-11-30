@@ -194,3 +194,47 @@ def test_old_semester_decisions_do_not_hide_current_whatsapp(sessions, monkeypat
         assert [decision["title"] for decision in decisions] == ["WhatsApp-Rückfrage", "Neue Uni-Rückfrage"]
         assert decisions[0]["origin"]["type"] == "voice"
         assert views.items(db, Approval, limit=1) == decisions[:1]
+
+
+def test_feed_timestamp_keeps_shelved_decision(sessions):
+    from backend.db import Approval
+    raw = sample().replace(b"Abgabe 6", b"Kursbesprechung")
+    for day in (1, 2):
+        stamped = raw.replace(b"END:VEVENT", f"DTSTAMP:2026120{day}T120000Z\r\nEND:VEVENT".encode())
+        with sessions.begin() as db:
+            ingest(db, db.get(Account, "u"), stamped)
+        while run_one(sessions):
+            pass
+        with sessions.begin() as db:
+            a = db.scalar(select(Approval))
+            if day == 1:
+                a.status = "deferred"
+            else:
+                assert a.status == "deferred"
+
+
+def test_semester_pause_by_ics_category(sessions):
+    from datetime import datetime
+    from backend import views
+    raw = sample().replace(b"END:VEVENT", b"CATEGORIES:[WiSe 2026/27] TEST-VL\r\nEND:VEVENT")
+    for month, visible in [(10, True), (11, False), (12, True)]:
+        with sessions.begin() as db:
+            account = db.get(Account, "u")
+            account.settings = {"course_pause": {"terms": ["TEST"], "from": "2026-11-01", "until": "2026-12-01"}}
+            ingest(db, account, raw, datetime(2026, month, 1))
+        while run_one(sessions):
+            pass
+        with sessions() as db:
+            assert bool(views.items(db, Event)) == visible
+
+
+def test_expired_and_same_day_deadlines(sessions):
+    from backend.views import items
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    now = datetime(2026, 11, 30, 12, tzinfo=ZoneInfo("Europe/Berlin"))
+    with sessions.begin() as db:
+        for n, value in enumerate(["2025-11-30", "2026-11-15", "2026-11-30T09:00+01:00", "2026-11-30", "2026-11-30T14:00+01:00"]):
+            db.add(Task(id=str(n), account_id="u", status="open", payload={"due":value}))
+        db.flush()
+        assert {r["id"] for r in items(db, Task, now=now)} == {"3", "4"}

@@ -101,7 +101,7 @@ def reminders(db, now):
     important = re.compile(r"prüfungs|klausur|prüfung|praktikum|labor|protokoll|abgabe|hausaufgabe|übungsblatt", re.I)
     events = [(e, "start", 60) for e in views.calendar_entries(db)
               if not e.get("point") and (e["account_id"] not in university or important.search(e.get("title",""))) and (not re.search(r"tutori(?:um|al)", e.get("title",""), re.I) or re.search(r"prüfungsvorbereitung|klausurvorbereitung|probeklausur", e.get("title",""), re.I))]
-    tasks = [(t, "due", 1440) for t in views.items(db, Task) if (t["status"] == "open" or (t["status"] == "unknown" and t.get("deadline_verified"))) and not t.get("coverage_uncertain")]
+    tasks = [(t, "due", 1440) for t in views.items(db, Task, now=now) if (t["status"] == "open" or (t["status"] == "unknown" and t.get("deadline_verified"))) and not t.get("coverage_uncertain")]
     found = {}
     for row, field, minutes in events + tasks:
         raw = row.get(field)
