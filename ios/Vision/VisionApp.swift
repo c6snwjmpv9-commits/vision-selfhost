@@ -2,11 +2,15 @@ import SwiftUI
 import WebKit
 import Security
 
+private let visionNavy = UIColor(red: 16/255, green: 23/255, blue: 37/255, alpha: 1)
+
 @main
 struct VisionApp: App {
     var body: some Scene {
         WindowGroup {
             VisionDashboard()
+                .background(Color(uiColor: visionNavy).ignoresSafeArea())
+                .preferredColorScheme(.dark)
         }
     }
 }
@@ -127,6 +131,10 @@ private struct DashboardBrowser: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.applicationNameForUserAgent = "VisionNative/2"
         let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = visionNavy
+        view.scrollView.backgroundColor = visionNavy
+        view.underPageBackgroundColor = visionNavy
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true

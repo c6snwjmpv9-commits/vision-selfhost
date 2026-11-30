@@ -1,14 +1,14 @@
 :root {
-  color-scheme: light;
-  --ink: #172239;
-  --paper: #f4f6fa;
-  --card: #fff;
-  --line: #dce2eb;
-  --muted: #586880;
-  --blue: #315cce;
-  --wash: #edf2ff;
-  --nav: #fafbfd;
-  --shadow: 0 1px 2px #20325409, 0 6px 20px #20325404;
+  color-scheme: dark;
+  --ink: #edf2fc;
+  --muted: #a7b3cd;
+  --card: #192237;
+  --paper: #101725;
+  --line: #334058;
+  --blue: #a5baff;
+  --wash: #293650;
+  --nav: #111827;
+  --shadow: none;
   color: var(--ink);
   background: var(--paper);
   font:
@@ -23,6 +23,9 @@
 }
 body {
   margin: 0;
+  background: var(--paper);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
 button,
 input,
@@ -93,7 +96,7 @@ label {
 .layout {
   display: grid;
   grid-template-columns: 225px minmax(0, 1fr);
-  min-height: 100svh;
+  min-height: calc(100svh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 }
 .layout > aside {
   background: var(--nav);
@@ -432,7 +435,7 @@ section[role="dialog"] {
   background: #244aab;
 }
 .login {
-  min-height: 100svh;
+  min-height: calc(100svh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: grid;
   place-content: center;
   grid-template-columns: minmax(280px, 420px) minmax(300px, 470px);
@@ -775,20 +778,7 @@ dialog label { display: grid; gap: .3rem; }
 .draft-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 dialog textarea { width: 100%; resize: vertical; }
 
-.layout {
-  color-scheme: dark;
-  --ink: #edf2fc;
-  --muted: #a7b3cd;
-  --card: #192237;
-  --paper: #101725;
-  --line: #334058;
-  --blue: #a5baff;
-  --wash: #293650;
-  --nav: #111827;
-  --shadow: none;
-  background: var(--paper);
-  color: var(--ink);
-}
+
 .layout .brand { letter-spacing: -.055em; }
 .layout > aside { gap: 1.5rem; }
 .more-sections { display: none; }

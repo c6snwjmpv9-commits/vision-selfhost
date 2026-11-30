@@ -3,8 +3,8 @@
   "short_name": "Vision",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f6fa",
-  "theme_color": "#224896",
+  "background_color": "#101725",
+  "theme_color": "#101725",
   "icons": [
     {
       "src": "/icon.svg",
