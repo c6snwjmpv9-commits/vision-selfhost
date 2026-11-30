@@ -78,7 +78,8 @@ def test_morning_preferences_apply_to_future_messages_without_hiding_deadlines(s
         pref = c.get("/v1/overview").json()["decisions"][0]["feedback"]
         c.put("/v1/briefing/muted/" + source).raise_for_status()
         add("second", Approval, {"title":"Zweiter Vorschlag"}, "pending")
-        add("deadline", Task, {"title":"Abgabe", "due":"2099-12-01"}, "open")
+        from datetime import date, timedelta
+        add("deadline", Task, {"title":"Abgabe", "due":(date.today()+timedelta(days=2)).isoformat()}, "open")
         brief = c.get("/v1/overview").json()
         assert brief["decisions"] == []
         assert brief["tasks"][0]["title"] == "Abgabe"
@@ -119,3 +120,20 @@ def test_missed_chat_appointment_and_separate_new_invitation(sessions):
         [proposal] = items(db, Approval)
         assert proposal["origin"]["quote"] == "Treffen wir uns Mittwoch um 14 Uhr?"
         assert proposal["appointment"]["start"] == "2026-12-02T14:00:00+01:00"
+
+
+def test_task_period_uses_berlin_calendar_days_and_deadline_time():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from backend.views import task_period
+    now = datetime(2026, 11, 30, 12, tzinfo=ZoneInfo("Europe/Berlin"))
+    assert [task_period(due, now) for due in [
+        None, "2026-11-27", "2026-11-30", "2026-11-30T10:59:00Z",
+        "2026-12-13", "2026-12-13T23:00:00Z", "2026-12-14",
+    ]] == ["soon", "past", "soon", "past", "soon", "later", "later"]
+
+
+def test_whatsapp_intake_needs_more_than_a_time_word():
+    from integrations.whatsapp_local import ACTION
+    assert not any(ACTION.search(t) for t in ("Guten Morgen!", "Das kommt heute an.", "Bis Freitag!"))
+    assert all(ACTION.search(t) for t in ("Treffen morgen?", "Kannst du die Datei schicken?", "Ich bringe das Messgerät mit."))

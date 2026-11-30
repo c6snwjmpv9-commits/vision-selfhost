@@ -37,6 +37,7 @@ const academicNames: Record<string, string> = {
   exam_registration: "Prüfungsanmeldung",
 };
 type Item = {
+  actionable?: boolean;
   thread_id?: string; sender?: string; direction?: string; kind?: string;
   feedback?: {id:string; kind:string; title:string};
   solution?: { step: string; prompt: string; reply?: string };
@@ -154,10 +155,11 @@ function localInputDate(value?: string) {
 
 function WhatsAppInbox({rows, ready}: {rows: Item[]; ready: boolean}) {
   const [query, setQuery] = useState("");
+  const [all, setAll] = useState(false);
   const term = query.trim().toLocaleLowerCase("de");
   const conversations = new Map<string, Item[]>();
   for (const row of rows) {
-    if (!row.thread_id || (term && ![row.title, row.sender, row.body].some(
+    if (!row.thread_id || (!all && row.actionable === false) || (term && ![row.title, row.sender, row.body].some(
       value => value?.toLocaleLowerCase("de").includes(term)))) continue;
     const key = JSON.stringify([row.account_id, row.thread_id]);
     const messages = conversations.get(key);
@@ -169,7 +171,10 @@ function WhatsAppInbox({rows, ready}: {rows: Item[]; ready: boolean}) {
   }
   return <section className="wa-inbox" aria-label="Erfasste Gespräche">
     <h2>Deine Chats</h2>
-    <p>Hier findest du die letzten 100 von Vision übernommenen Nachrichten.</p>
+    <div className="switch" role="group" aria-label="Nachrichtenauswahl">
+      <button aria-pressed={!all} onClick={()=>setAll(false)}>Mit Handlungsbedarf</button>
+      <button aria-pressed={all} onClick={()=>setAll(true)}>Alle erfassten</button>
+    </div>
     <label>Chats durchsuchen<input type="search" value={query} placeholder="Chat, Person oder Nachricht" onChange={e=>setQuery(e.target.value)}/></label>
     {Array.from(conversations, ([key, messages]) => {
       const first = messages[0];
@@ -182,7 +187,7 @@ function WhatsAppInbox({rows, ready}: {rows: Item[]; ready: boolean}) {
           <p>{message.body}</p></li>)}</ol>
       </details>;
     })}
-    {ready && !conversations.size && <p role="status">{term ? "Keine passende Nachricht gefunden." : "Vision hat noch keine Chatnachrichten übernommen."}</p>}
+    {ready && !conversations.size && <p role="status">{term ? "Keine passende Nachricht gefunden." : all ? "Noch keine erfassten Nachrichten." : "Unter den letzten 100 erfassten Nachrichten gibt es aktuell keinen erkannten Handlungsbedarf."}</p>}
   </section>;
 }
 
@@ -203,6 +208,7 @@ function App() {
   const reload = useRef<() => void>(() => {});
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => { setMoreOpen(false); window.scrollTo(0, 0); }, [tab]);
+  const [taskWindow, setTaskWindow] = useState("soon");
   const [decisionArea, setDecisionArea] = useState("");
   const [deferred, setDeferred] = useState(false);
   const [filter, setFilter] = useState(""),
@@ -342,7 +348,7 @@ function App() {
       if (pending || (background && document.hidden)) return;
       pending = true;
       try {
-        const path = tab === 4 && deferred ? "approvals/deferred" : resources[tab];
+        const path = tab === 4 && deferred ? "approvals/deferred" : tab === 2 ? "tasks?window=" + taskWindow : resources[tab];
         const [data, separateAccounts] = await Promise.all([
           api(path), tab === 0 || path === "accounts" ? Promise.resolve(null) : api("accounts"),
         ]);
@@ -377,7 +383,7 @@ function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [token, tab, version, deferred]);
+  }, [token, tab, version, deferred, taskWindow]);
   async function act(path: string, body?: unknown) {
     try {
       await api(path, "POST", body);
@@ -399,7 +405,7 @@ function App() {
     finally { setWritingPreference(false); }
   }
   function showItem(item: Item, target: number) {
-    setFocused(item.id);
+    setFocused(item.id); setTaskWindow("soon");
     setFilter(""); setStatus(""); setAcademicFilter(""); setCourse(""); setDue("");
     setDeferred(false); setDecisionArea("");
     setTab(target);
@@ -755,7 +761,7 @@ function App() {
   }
   const listed = items.filter(i => !focused || i.id === focused).filter((i) =>
     tab === 8 ? i.status === "delivered" : tab === 4
-      ? i.status === (deferred ? "deferred" : "pending") && (!decisionArea || area(i) === decisionArea)
+      ? i.status === (deferred ? "deferred" : "pending") && (focused || decisionArea === "all" || area(i) === decisionArea)
       : tab !== 2 ||
         ((!filter || contexts[i.account_id || ""] === filter) &&
           (!status || i.status === status) &&
@@ -779,6 +785,8 @@ function App() {
               onClick={() => {
                 setFocused("");
                 setCalendarDay(undefined);
+                if (j === 4) { setDecisionArea(""); setDeferred(false); }
+                if (j === 2) setTaskWindow("soon");
                 setTab(j);
               }}
             >
@@ -907,23 +915,30 @@ function App() {
           />
         </>}
         {tab === 4 && !focused && (
-          <div className="filters">
-            <label>Bereich
-              <select value={decisionArea} onChange={e => setDecisionArea(e.target.value)}>
-                <option value="">Alle Bereiche</option>
-                {Object.entries(contextNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-                {items.some(i => area(i) === "other") &&
-                  <option value="other">Sonstige</option>}
-              </select>
-            </label>
+          <div className="decision-picker">
+            {decisionArea && <button onClick={()=>setDecisionArea("")}>← Zur Bereichsauswahl</button>}
             <div className="switch" role="group" aria-label="Entscheidungsstatus">
               <button aria-pressed={!deferred} onClick={() => setDeferred(false)}>Offen</button>
               <button aria-pressed={deferred} onClick={() => setDeferred(true)}>Zurückgestellt</button>
             </div>
+            {deferred && <p>Hier stehen Entscheidungen, die du selbst auf später gelegt hast.</p>}
+            {decisionArea ? <h2>{contextNames[decisionArea] || (decisionArea === "all" ? "Alle Bereiche" : "Sonstige")}</h2> :
+              <div className="area-tiles" aria-label="Bereich auswählen">{Object.entries({
+                all:"Alle Bereiche", ...contextNames, ...(items.some(i=>area(i)==="other") ? {other:"Sonstige"} : {})
+              }).map(([id,name])=><button key={id} onClick={()=>setDecisionArea(id)}>
+                <strong>{name}</strong><span>{loading ? "…" : items.filter(i=>(id==="all" || area(i)===id) && i.status===(deferred?"deferred":"pending")).length}</span>
+              </button>)}</div>}
           </div>
         )}
         {tab === 2 && !focused && (
           <div className="filters">
+            <label>
+              Zeitraum
+              <select value={taskWindow} onChange={e=>{setTaskWindow(e.target.value); setDue("");}}>
+                <option value="soon">Nächste 14 Tage und ohne Frist</option>
+                <option value="later">Später</option><option value="past">Frist vorbei</option>
+              </select>
+            </label>
             <label>
               Kontext
               <select
@@ -1053,7 +1068,7 @@ function App() {
                           onClick={() => {
                             setFocused(""); setDecisionArea(""); setDeferred(false);
                             if (k === "deadlines" || k === "tasks") {
-                              setFilter(k === "deadlines" ? "university" : "");
+                              setTaskWindow("soon"); setFilter(k === "deadlines" ? "university" : "");
                               setAcademicFilter(""); setStatus(""); setCourse(""); setDue("");
                             }
                             setTab(
@@ -1079,7 +1094,7 @@ function App() {
                 <Dictation token={token} request={sessionFetch} saved={event=>{setTab(event?1:2);refresh(v=>v+1);}}/>
               </details>
             </div>
-          ) : tab === 7 ? null : tab === 1 ? (
+          ) : tab === 7 || (tab === 4 && !focused && !decisionArea) ? null : tab === 1 ? (
             <Calendar initialDay={calendarDay} items={items} detail={card} update={async (id, changes) => {
               await api("agenda/" + id, "PATCH", changes);
               setNotice("Termin aktualisiert.");
@@ -1091,7 +1106,7 @@ function App() {
             }} />
           ) : (
             <section className="records">
-              {listed.length ? listed.map(card) : focused ? <p>Dieser Eintrag ist in der aktuellen Liste nicht mehr verfügbar.</p> : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : tab === 3 ? "Hier erscheinen Probleme, die Vision aus geschäftlichen Nachrichten erkennt, mit möglichen nächsten Schritten." : "Keine Einträge."}</p>}
+              {listed.length ? listed.map(card) : focused ? <p>Dieser Eintrag ist in der aktuellen Liste nicht mehr verfügbar.</p> : tab === 2 && !isisConnected && filter === "university" ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : tab === 2 ? "Keine Aufgaben für diesen Zeitraum und diese Filter." : tab === 3 ? "Hier erscheinen Probleme, die Vision aus geschäftlichen Nachrichten erkennt, mit möglichen nächsten Schritten." : "Keine Einträge."}</p>}
             </section>
           ))}
         {editingDraft && (

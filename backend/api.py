@@ -1,5 +1,5 @@
 import os, secrets
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -391,6 +391,7 @@ def overview():
 
 @app.get("/v1/whatsapp-inbox", dependencies=[Depends(auth)])
 def whatsapp_inbox():
+    from integrations.whatsapp_local import ACTION
     from .db import Source
     with Session() as db:
         rows = db.scalars(select(Source).where(
@@ -401,7 +402,7 @@ def whatsapp_inbox():
                  "at": row.received_at, "thread_id": row.meta["thread"],
                  "title": row.meta.get("thread_title") or "Unbenannter Chat",
                  "sender": row.meta.get("sender"), "direction": row.meta.get("direction"),
-                 "kind": row.source_type} for row in rows]
+                 "kind": row.source_type, "actionable": bool(ACTION.search(row.text))} for row in rows]
 
 
 @app.put("/v1/briefing/muted/{source_id}", dependencies=[Depends(auth)])
@@ -882,7 +883,7 @@ def correct(identity: str, change: Correction):
 
 
 @app.get("/v1/{collection}", dependencies=[Depends(trusted_read)])
-def collection(collection: str):
+def collection(collection: str, window: Literal["soon", "later", "past"] | None = None):
     tables = {
         "tasks": Task,
         "cases": Case,
@@ -895,7 +896,7 @@ def collection(collection: str):
     with Session() as db:
         return [
             {k: v for k, v in r.items() if k != "_challenge"}
-            for r in views.items(db, tables[collection])
+            for r in views.items(db, tables[collection], task_window=window)
         ]
 
 

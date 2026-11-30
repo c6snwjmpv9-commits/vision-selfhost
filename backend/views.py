@@ -21,6 +21,25 @@ def upcoming(value, now):
         return False
 
 
+def task_period(value, now):
+    if not value:
+        return "soon"
+    try:
+        when = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return "unknown"
+    if len(value) == 10:
+        day = when.date()
+        expired = day < now.date()
+    else:
+        when = when.astimezone(now.tzinfo) if when.tzinfo else when.replace(tzinfo=now.tzinfo)
+        day = when.date()
+        expired = when <= now
+    if expired:
+        return "past"
+    return "soon" if day < now.date() + timedelta(days=14) else "later"
+
+
 def delivered_notices():
     hours = Notification.payload["hours"].as_integer()
     at = Notification.payload["at"].as_float()
@@ -31,7 +50,7 @@ def delivered_notices():
             .order_by(at.desc(), Notification.id.desc()))
 
 
-def items(db, model, limit=500, *, deferred=False, now=None, event_filter=None):
+def items(db, model, limit=500, *, deferred=False, now=None, event_filter=None, task_window=None):
     coverage = [c.payload for c in db.scalars(select(Cursor).where(Cursor.status == "coverage"))]
     missing = {sid for report in coverage for sid in report.get("missing", [])}
     ignored = {sid for report in coverage for sid in report.get("ignored", [])}
@@ -60,6 +79,8 @@ def items(db, model, limit=500, *, deferred=False, now=None, event_filter=None):
         history = os.getenv("VISION_TASK_LOOKBACK_DAYS", "30")
         def visible_task(record, context, start):
             value = record.payload.get("due") or start
+            if task_window:
+                return task_period(value, now) == task_window
             if context != "university" or upcoming(value, now):
                 return True
             if record.status not in {"manual_done", "confirmed_done"}:
@@ -276,7 +297,7 @@ def overview(db, day=None):
 
     tasks = [
         t
-        for t in items(db, Task)
+        for t in items(db, Task, task_window="soon")
         if t["status"] not in {"manual_done", "confirmed_done"}
     ]
     order = {"urgent": 0, "high": 1, "normal": 2, "low": 3}

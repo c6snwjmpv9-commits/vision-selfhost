@@ -13,7 +13,15 @@ from . import speech
 
 ROOT = Path.home() / "Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
 APPLE_EPOCH = 978307200
-ACTION = re.compile(r"besuch|vorbei|komm|treff|termin|verabred|bei (dir|mir)|heute|morgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|\buhr\b|\d{1,2}[./]\d|anruf|\bruf|meld|aufgabe|erledig|abgabe|kannst du|bring|prüfung|klausur|schreib dir", re.I)
+# Time words alone are common small talk. Look for an action or an invitation.
+ACTION = re.compile(
+    r"\b(?:[\wäöüß-]*termin(?:e|en)?|treffen|besprechung|abgabe(?:frist)?|frist|aufgabe|prüfung|klausur|rückruf)\b"
+    r"|\b(?:lass(?:t)? uns|wollen wir|sehen wir uns|passt (?:es )?dir|kannst du|könntest du)\b"
+    r"|\b(?:bring(?:e|st)?|ruf(?:e|st)?|komm(?:e|st|en)?)\b[^.!?\n]{0,80}\b(?:mit|an|vorbei|zu dir|zu mir)\b"
+    r"|\b(?:bitte|muss(?:t)?|soll(?:st)?)\b[^.!?\n]{0,80}\b(?:schicken|senden|abgeben|erledigen|einreichen|mitbringen)\b"
+    r"|\b(?:ich (?:melde|meld|schreibe|schreib) (?:mich|dir)|verabredet|verschoben|abgesagt)\b",
+    re.I,
+)
 SECRET = re.compile(r"passwort|password|kennwort|zugangsdaten|\bpin\b|\bcode\b|\b\d{6,8}\b", re.I)
 QUERY = """SELECT m.z_pk, m.zstanzaid, m.zmessagedate, m.zisfromme, m.zmessagetype,
  m.ztext, c.zpartnername, c.z_pk, c.zsessiontype, m.zpushname, i.zmedialocalpath
