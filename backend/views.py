@@ -31,7 +31,7 @@ def delivered_notices():
             .order_by(at.desc(), Notification.id.desc()))
 
 
-def items(db, model, limit=500, *, deferred=False, now=None):
+def items(db, model, limit=500, *, deferred=False, now=None, event_filter=None):
     coverage = [c.payload for c in db.scalars(select(Cursor).where(Cursor.status == "coverage"))]
     missing = {sid for report in coverage for sid in report.get("missing", [])}
     ignored = {sid for report in coverage for sid in report.get("ignored", [])}
@@ -99,6 +99,9 @@ def items(db, model, limit=500, *, deferred=False, now=None):
         )
         records = list(islice((r for r, context, received in rows
                                if r.source_id not in missing and (deferred or current(context, r.payload, received))), limit))
+    elif model == Event and event_filter:
+        records = [r for r in db.scalars(query.where(Event.status.in_(CALENDAR_STATUSES | {"review"})))
+                   if r.source_id not in missing and event_filter(r)]
     else:
         records = list(db.scalars(query.limit(limit)))
     relevant = model in {Approval, Task, Event}
@@ -192,10 +195,10 @@ def items(db, model, limit=500, *, deferred=False, now=None):
 CALENDAR_STATUSES = {"simulated", "candidate", "applied", "linked", "provider", "confirmed_local"}
 
 
-def calendar_entries(db):
+def calendar_entries(db, *, records=None):
     return [
         e
-        for e in items(db, Event)
+        for e in (items(db, Event) if records is None else records)
         if e["confirmation"] == "confirmed"
         and e["start"]
         and e["status"] in CALENDAR_STATUSES
@@ -238,17 +241,38 @@ def accounts(db):
     return results
 
 
+def briefing_preference(source):
+    """Match feedback within its original account, even across future deliveries."""
+    from email.utils import parseaddr
+    if source.source_type in {"chat", "voice"} and source.meta.get("thread"):
+        kind, value = "chat", str(source.meta["thread"])
+        label = source.meta.get("thread_title") or "Chat"
+    elif source.source_type == "mail" and (sender := parseaddr(source.meta.get("sender") or "")[1]):
+        kind, value, label = "sender", sender.casefold(), sender
+    elif source.source_type in {"mail", "chat", "voice"}:
+        kind, value, label = "message", source.id, source.meta.get("subject") or "Einzelne Nachricht"
+    else:
+        return None
+    return {"id": key("briefing-preference", source.account_id, kind, value),
+            "kind": kind, "title": str(label)[:160]}
+
+
 def overview(db, day=None):
     from zoneinfo import ZoneInfo
 
     zone = ZoneInfo("Europe/Berlin")
     day = day or datetime.now(zone).date()
 
+    def local(value):
+        moment = datetime.fromisoformat(value)
+        return moment.astimezone(zone) if moment.tzinfo else moment.replace(tzinfo=zone)
+
     def today(e):
-        if not e.get("start"):
-            return False
-        start = datetime.fromisoformat(e["start"])
-        return (start.astimezone(zone).date() if start.tzinfo else start.date()) == day
+        begin = local(e["start"])
+        if begin.date() == day:
+            return True
+        return bool(begin.date() < day and e.get("end") and
+                    local(e["end"]) > datetime.combine(day, datetime.min.time(), zone))
 
     tasks = [
         t
@@ -263,15 +287,48 @@ def overview(db, day=None):
                         and not t["coverage_uncertain"] and upcoming(t["due"], now)), key=lambda t: t["due"])
     deadline_ids = {t["id"] for t in deadlines}
     reviewed = set(db.scalars(select(Approval.source_id).where(Approval.source_id.is_not(None))))
+    from .db import Source
+    decisions = items(db, Approval)
+    drafts = items(db, Draft)
+    other_tasks = [t for t in tasks if t["id"] not in deadline_ids and not t["coverage_uncertain"]]
+    prefs = list(db.scalars(select(Cursor).where(Cursor.status == "briefing-muted").order_by(Cursor.id)))
+    muted = {p.id for p in prefs}
+    source_ids = {r["source_id"] for r in other_tasks + decisions + drafts if r.get("source_id")}
+    sources = {s.id: s for s in db.scalars(select(Source).where(Source.id.in_(source_ids)))} if source_ids else {}
+
+    def personalized(rows):
+        result = []
+        for row in rows:
+            source = sources.get(row.get("source_id"))
+            protected = row.get("due") or row.get("academic_kind") or row.get("priority") in {"urgent", "high"}
+            pref = briefing_preference(source) if source and not protected else None
+            if pref and pref["id"] in muted:
+                continue
+            result.append({**row, "feedback": pref} if pref else row)
+        return result
+
+    def relevant_event(record):
+        entry = {**record.payload, **record.payload.get("_calendar_edit", {})}
+        if not entry.get("start"):
+            return False
+        if record.status == "review":
+            return record.source_id not in reviewed and upcoming(entry.get("end") or entry["start"], now)
+        try:
+            return today(entry)
+        except (ValueError, TypeError):
+            return False
+
+    events = items(db, Event, event_filter=relevant_event)
     return {
-        "agenda": [e for e in calendar_entries(db) if today(e)],
-        "tasks": [t for t in tasks if t["id"] not in deadline_ids and not t["coverage_uncertain"]][:3],
+        "preferences": [{"id": p.id, "title": p.payload["title"], "account_id": p.account_id} for p in prefs],
+        "agenda": sorted((e for e in calendar_entries(db, records=events) if today(e)), key=lambda e: local(e["start"])),
+        "tasks": personalized(other_tasks)[:3],
         "deadlines": deadlines[:4],
-        "decisions": [a for a in items(db, Approval) if a["status"] == "pending"],
-        "drafts": items(db, Draft),
+        "decisions": personalized(decisions),
+        "drafts": personalized(drafts),
         "accounts": accounts(db),
         "notices": [{k: n.get(k) for k in ("id", "account_id", "title", "at", "status")}
                     for n in items(db, Notification)[:12]],
-        "conflicts": [e for e in items(db, Event) if e["status"] == "review" and e["source_id"] not in reviewed
+        "conflicts": [e for e in events if e["status"] == "review" and e["source_id"] not in reviewed
                       and not e["coverage_uncertain"] and e.get("start") and upcoming(e.get("end") or e["start"], now)],
     }

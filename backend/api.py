@@ -389,6 +389,31 @@ def overview():
         return views.overview(db)
 
 
+@app.put("/v1/briefing/muted/{source_id}", dependencies=[Depends(auth)])
+def mute_briefing_source(source_id: str):
+    from .db import Cursor, Source
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    with Session.begin() as db:
+        source = db.get(Source, source_id)
+        pref = views.briefing_preference(source) if source else None
+        if not pref:
+            raise HTTPException(404)
+        insert = pg_insert if db.bind.dialect.name == "postgresql" else sqlite_insert
+        db.execute(insert(Cursor).values(id=pref["id"], account_id=source.account_id,
+                   status="briefing-muted", payload={"title": pref["title"]}).on_conflict_do_nothing(index_elements=["id"]))
+    return {"saved": True}
+
+
+@app.delete("/v1/briefing/muted/{identity}", dependencies=[Depends(auth)])
+def restore_briefing_source(identity: str):
+    from .db import Cursor
+    from sqlalchemy import delete
+    with Session.begin() as db:
+        db.execute(delete(Cursor).where(Cursor.id == identity, Cursor.status == "briefing-muted"))
+    return {"saved": True}
+
+
 @app.get("/v1/agenda", dependencies=[Depends(trusted_read)])
 def agenda(request: Request):
     with Session() as db:

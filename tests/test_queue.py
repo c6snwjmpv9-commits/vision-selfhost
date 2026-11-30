@@ -56,3 +56,32 @@ def test_deferred_decision_survives_retry_and_can_be_restored(sessions, monkeypa
         assert c.post(path + "/challenge").status_code == 409
         c.post(path + "/shelf", json={"deferred": False}).raise_for_status()
         assert c.get("/v1/approvals").json()[0]["id"] == identity
+
+
+def test_morning_preferences_apply_to_future_messages_without_hiding_deadlines(sessions, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import api
+    from backend.db import Approval, Task
+    from backend.queue import record
+
+    monkeypatch.setattr(api, "Session", sessions)
+    monkeypatch.setenv("APP_AUTH_MODE", "bearer")
+    monkeypatch.setenv("APP_AUTH_TOKEN", "t" * 40)
+    def add(identity, model, payload, status):
+        with sessions.begin() as db:
+            source = capture(db, "a", "chat", identity, identity, 1796000000,
+                             {"thread": "shared-thread", "thread_title": "Projektgruppe"})
+            record(db, model, source, payload, status)
+            return source.id
+    source = add("first", Approval, {"title":"Erster Vorschlag"}, "pending")
+    with TestClient(api.app, headers={"Authorization":"Bearer " + "t" * 40}) as c:
+        pref = c.get("/v1/overview").json()["decisions"][0]["feedback"]
+        c.put("/v1/briefing/muted/" + source).raise_for_status()
+        add("second", Approval, {"title":"Zweiter Vorschlag"}, "pending")
+        add("deadline", Task, {"title":"Abgabe", "due":"2099-12-01"}, "open")
+        brief = c.get("/v1/overview").json()
+        assert brief["decisions"] == []
+        assert brief["tasks"][0]["title"] == "Abgabe"
+        assert len(c.get("/v1/approvals").json()) == 2
+        c.delete("/v1/briefing/muted/" + pref["id"]).raise_for_status()
+        assert len(c.get("/v1/overview").json()["decisions"]) == 2

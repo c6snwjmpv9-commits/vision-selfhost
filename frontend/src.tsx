@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import { InstallApp } from "./InstallApp";
@@ -37,6 +37,7 @@ const academicNames: Record<string, string> = {
   exam_registration: "Prüfungsanmeldung",
 };
 type Item = {
+  feedback?: {id:string; kind:string; title:string};
   solution?: { step: string; prompt: string; reply?: string };
   academic_kind?: string;
   email?: string;
@@ -151,6 +152,14 @@ function App() {
     [groups, setGroups] = useState<Record<string, Item[]>>({}),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [lastLoaded, setLastLoaded] = useState<Date>();
+  const [sourceIssues, setSourceIssues] = useState(0);
+  const [focused, setFocused] = useState("");
+  const [writingPreference, setWritingPreference] = useState(false);
+  const reload = useRef<() => void>(() => {});
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => { setMoreOpen(false); window.scrollTo(0, 0); }, [tab]);
   const [decisionArea, setDecisionArea] = useState("");
   const [deferred, setDeferred] = useState(false);
   const [filter, setFilter] = useState(""),
@@ -281,6 +290,8 @@ function App() {
     setLoading(true);
     setItems([]);
     setGroups({});
+    setLastLoaded(undefined);
+    setLoadError("");
     setApproval(null);
     setEditing(null);
     let pending = false;
@@ -288,20 +299,23 @@ function App() {
       if (pending || (background && document.hidden)) return;
       pending = true;
       try {
-        const accountsRequest = api("accounts");
-        const [data, accounts] = await Promise.all([
-          resources[tab] === "accounts" ? accountsRequest : api(tab === 4 && deferred ? "approvals/deferred" : resources[tab]),
-          accountsRequest,
+        const path = tab === 4 && deferred ? "approvals/deferred" : resources[tab];
+        const [data, separateAccounts] = await Promise.all([
+          api(path), tab === 0 || path === "accounts" ? Promise.resolve(null) : api("accounts"),
         ]);
+        const accounts: Item[] = tab === 0 ? data.accounts || [] : separateAccounts || data;
         if (!active) return;
+        setLoadError("");
+        setLastLoaded(new Date());
+        setSourceIssues(accounts.filter(a => a.read_enabled && a.sync_error).length);
         setDemo(accounts.length > 0 && accounts.every((a: Item) => a.provider === "fake"));
         setIsisConnected(accounts.some((a: Item) => a.provider === "isis" && a.read_enabled));
         setChatAccounts(accounts.filter((a: Item) => ["local", "fake"].includes(a.provider || "")).map((a: Item) => a.id));
-        setContexts(Object.fromEntries(accounts.map((a: Item) => [a.id, a.context])));
+        setContexts(Object.fromEntries(accounts.map((a: Item) => [a.id, a.context || "other"])));
         if (tab === 0) setGroups(data);
         else setItems(data);
       } catch (e) {
-        if (active && !background) setError(e instanceof Error ? e.message : "Abruf fehlgeschlagen.");
+        if (active) setLoadError("Die Ansicht konnte nicht aktualisiert werden.");
       } finally {
         pending = false;
         if (active) setLoading(false);
@@ -309,10 +323,14 @@ function App() {
     }
     void load();
     const update = () => { void load(true); };
+    reload.current = update;
+    window.addEventListener("online", update);
     const timer = window.setInterval(update, 60_000);
     document.addEventListener("visibilitychange", update);
     return () => {
       active = false;
+      reload.current = () => {};
+      window.removeEventListener("online", update);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
@@ -325,6 +343,23 @@ function App() {
     } catch (e) {
       setError(String(e));
     }
+  }
+  async function preference(identity: string, restore = false) {
+    if (writingPreference) return;
+    setWritingPreference(true);
+    try {
+      await api("briefing/muted/" + identity, restore ? "DELETE" : "PUT");
+      setNotice(restore ? "Wieder im Morgenüberblick." : "Vorliebe für deinen Morgenüberblick gespeichert.");
+      setError("");
+      refresh(v => v + 1);
+    } catch (e) { setError(String(e)); }
+    finally { setWritingPreference(false); }
+  }
+  function showItem(item: Item, target: number) {
+    setFocused(item.id);
+    setFilter(""); setStatus(""); setAcademicFilter(""); setCourse(""); setDue("");
+    setDeferred(false); setDecisionArea("");
+    setTab(target);
   }
   const [evidence, setEvidence] = useState<{
     id: string;
@@ -674,7 +709,7 @@ function App() {
     const value = contexts[item.account_id || ""] || item.context || "";
     return contextNames[value] ? value : "other";
   }
-  const listed = items.filter((i) =>
+  const listed = items.filter(i => !focused || i.id === focused).filter((i) =>
     tab === 8 ? i.status === "delivered" : tab === 4
       ? i.status === (deferred ? "deferred" : "pending") && (!decisionArea || area(i) === decisionArea)
       : tab !== 2 ||
@@ -685,15 +720,18 @@ function App() {
           (!due || (i.due || "9999").slice(0, 10) <= due)),
   );
   return (
-    <div className="layout">
+    <div className={"layout" + (tab === 0 ? " morning" : "")}>
       <aside>
         <Brand />
-        <nav>
-          {[0, 2, 4, 1, 8, 3, 5, 7, 6].map((j) => (
+        <button className="more-sections" aria-controls="vision-navigation" aria-expanded={moreOpen} onClick={()=>setMoreOpen(!moreOpen)}>Weitere {moreOpen ? "−" : "+"}</button>
+        <nav id="vision-navigation" className={moreOpen ? "expanded" : ""}>
+          {[0, 1, 2, 4, 8, 3, 5, 7, 6].map((j) => (
             <button
               key={j}
+              aria-label={tabs[j]}
               aria-current={j === tab ? "page" : undefined}
               onClick={() => {
+                setFocused("");
                 setCalendarDay(undefined);
                 setTab(j);
               }}
@@ -701,7 +739,7 @@ function App() {
               <span className="nav-symbol" aria-hidden="true">
                 {["◷", "▦", "☑", "▤", "◇", "✎", "◎", "≡", "◉"][j]}
               </span>
-              {tabs[j]}
+              {j === 4 ? "Entscheidungen" : tabs[j]}
             </button>
           ))}
         </nav>
@@ -730,14 +768,14 @@ function App() {
       </aside>
       <main>
         <header className={tab === 0 ? "day-cover" : ""}>
-          {tab === 0 && <Folds />}
+
           <p>
             {new Intl.DateTimeFormat("de-DE", {
               dateStyle: "full",
               timeZone: "Europe/Berlin",
             }).format(new Date())}
           </p>
-          <h1>{tabs[tab]}</h1>
+          <h1>{tab === 0 ? "Dein Überblick" : tabs[tab]}</h1>
           {tab === 0 && (
             <WeekStrip
               open={(day) => {
@@ -751,7 +789,13 @@ function App() {
         {tab === 6 && <InstallApp />}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
-        {loading && <p>Lädt …</p>}
+        {loadError && <div className="sync-warning" role="status">{loadError} {lastLoaded && "Letzter Abruf um " + lastLoaded.toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit"}) + " Uhr."}
+          <button onClick={() => reload.current()}>Erneut versuchen</button></div>}
+        {tab === 0 && sourceIssues > 0 && <div className="sync-warning" role="status">
+          {sourceIssues === 1 ? "Eine Datenquelle meldet einen Abruffehler." : sourceIssues + " Datenquellen melden einen Abruffehler."}
+          <button onClick={() => setTab(6)}>Konten prüfen</button></div>}
+        {loading && <p role="status">Lädt …</p>}
+        {focused && [2,4,5].includes(tab) && <button className="back-list" onClick={()=>setFocused("")}>← Alle {tab === 2 ? "Aufgaben" : tab === 4 ? "Entscheidungen" : "Entwürfe"}</button>}
 
         {tab === 6 && (
           <div className="connection-list">
@@ -811,7 +855,7 @@ function App() {
             onSaved={setNotice}
           />
         )}
-        {tab === 4 && (
+        {tab === 4 && !focused && (
           <div className="filters">
             <label>Bereich
               <select value={decisionArea} onChange={e => setDecisionArea(e.target.value)}>
@@ -827,7 +871,7 @@ function App() {
             </div>
           </div>
         )}
-        {tab === 2 && (
+        {tab === 2 && !focused && (
           <div className="filters">
             <label>
               Kontext
@@ -889,7 +933,7 @@ function App() {
           </div>
         )}
         {(!loading || tab === 1) &&
-          !error &&
+          (!loadError || !!lastLoaded) &&
           (tab === 0 ? (
             <div className="grid">
               {Object.entries({
@@ -898,6 +942,7 @@ function App() {
                 tasks: "Weitere Aufgaben",
                 decisions: "Offene Entscheidungen",
                 conflicts: "Kalenderprüfung",
+                drafts: "Antwortentwürfe",
                 notices: "Benachrichtigungen",
               })
                 .filter(
@@ -912,22 +957,27 @@ function App() {
                       <span>{groups[k]?.length || 0}</span>
                     </div>
                     {k === "deadlines" && groups[k]?.[0]?.due && (
-                      <div className="deadline-focus">
-                        <div className="deadline-date">
+                      <button className="deadline-focus" onClick={()=>showItem(groups[k][0], 2)}>
+                        <span className="deadline-date">
                           <strong>{new Intl.DateTimeFormat("de-DE", {day:"2-digit", timeZone:"Europe/Berlin"}).format(new Date(groups[k][0].due))}</strong>
                           <span>{new Intl.DateTimeFormat("de-DE", {month:"short", timeZone:"Europe/Berlin"}).format(new Date(groups[k][0].due))}</span>
-                        </div>
-                        <div><h3>{groups[k][0].title}</h3><time>{dateLabel(groups[k][0].due)}</time></div>
-                      </div>
+                        </span>
+                        <span className="focus-copy"><strong>{groups[k][0].title}</strong><time>{dateLabel(groups[k][0].due)}</time></span>
+                        <span className="open-arrow" aria-hidden="true">↗</span>
+                      </button>
                     )}
                     {groups[k]?.length ? (
                       groups[k].slice(k === "deadlines" ? 1 : 0, 4).map((i) => (
                         <div key={i.id} className="overview-row">
-                          <strong>{i.appointment?.title || i.title}</strong>
+                          {["tasks","decisions","drafts","deadlines"].includes(k)
+                            ? <button className="item-link" onClick={()=>showItem(i, k==="decisions"?4:k==="drafts"?5:2)}>{i.appointment?.title || i.title || "Eintrag ansehen"} <span aria-hidden="true">↗</span></button>
+                            : <strong>{i.appointment?.title || i.title}</strong>}
                           {(i.due || i.start) && (
                             <span>{dateLabel(i.due || i.start)}</span>
                           )}
                           {i.origin?.sender && <span>{i.origin.sender}</span>}
+                          {i.feedback && i.source_id && <button className="feedback-link" disabled={writingPreference}
+                            onClick={()=>void preference(i.source_id!)}>{i.feedback.kind === "chat" ? "Diesen Chat im Überblick ausblenden" : i.feedback.kind === "sender" ? "Diesen Absender im Überblick ausblenden" : "Diese Nachricht ausblenden"}</button>}
                         </div>
                       ))
                     ) : (
@@ -946,6 +996,7 @@ function App() {
                         <button
                           className="overview-link"
                           onClick={() => {
+                            setFocused(""); setDecisionArea(""); setDeferred(false);
                             if (k === "deadlines" || k === "tasks") {
                               setFilter(k === "deadlines" ? "university" : "");
                               setAcademicFilter(""); setStatus(""); setCourse(""); setDue("");
@@ -964,6 +1015,10 @@ function App() {
                       )}
                   </section>
                 ))}
+              {!!groups.preferences?.length && <details className="quick-note">
+                <summary>Ausgeblendet ({groups.preferences.length})</summary>
+                {groups.preferences.map(p=><div className="preference-row" key={p.id}><span>{p.title}</span><button disabled={writingPreference} onClick={()=>void preference(p.id,true)}>Wieder anzeigen</button></div>)}
+              </details>}
               <details className="quick-note">
                 <summary>Sprachnotiz aufnehmen</summary>
                 <Dictation token={token} request={sessionFetch} saved={event=>{setTab(event?1:2);refresh(v=>v+1);}}/>
@@ -981,7 +1036,7 @@ function App() {
             }} />
           ) : (
             <section className="records">
-              {listed.length ? listed.map(card) : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : "Keine Einträge."}</p>}
+              {listed.length ? listed.map(card) : focused ? <p>Dieser Eintrag ist in der aktuellen Liste nicht mehr verfügbar.</p> : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : "Keine Einträge."}</p>}
             </section>
           ))}
         {editingDraft && (
