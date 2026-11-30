@@ -102,3 +102,20 @@ def test_whatsapp_inbox_only_returns_chat_sources_with_thread(sessions, monkeypa
         items = c.get("/v1/whatsapp-inbox", headers={"Authorization":"Bearer " + "t"*40}).json()
         assert [row["kind"] for row in items] == ["voice", "chat"]
         assert all(row["thread_id"] == "abc" for row in items)
+
+
+def test_missed_chat_appointment_and_separate_new_invitation(sessions):
+    from datetime import datetime
+    from backend.db import Approval
+    from backend.views import items
+    stamp = datetime.fromisoformat("2026-11-30T12:00+01:00").timestamp()
+    missed = "Leider konnte ich am heutigen Labortermin nicht teilnehmen."
+    with sessions.begin() as db:
+        capture(db, "a", "chat", "missed", missed, stamp)
+        capture(db, "a", "chat", "new", missed + " Treffen wir uns Mittwoch um 14 Uhr?", stamp)
+    while run_one(sessions):
+        pass
+    with sessions() as db:
+        [proposal] = items(db, Approval)
+        assert proposal["origin"]["quote"] == "Treffen wir uns Mittwoch um 14 Uhr?"
+        assert proposal["appointment"]["start"] == "2026-12-02T14:00:00+01:00"

@@ -89,7 +89,7 @@ const tabs = [
   "Heute",
   "Kalender",
   "Aufgaben",
-  "Fälle",
+  "Probleme klären",
   "Offene Entscheidungen",
   "Entwürfe",
   "Konten",
@@ -137,6 +137,14 @@ function dateLabel(value?: string) {
         timeZone: "Europe/Berlin",
       }).format(d);
 }
+function appointmentWhen(item: Item) {
+  const proposal = item.appointment;
+  if (!proposal) return "";
+  if (!proposal.start) return "Datum und Uhrzeit offen";
+  if (proposal.start.length === 10) return dateLabel(proposal.start) + " · Uhrzeit offen";
+  return dateLabel(proposal.start) + (proposal.end && !proposal.estimated_end ? " bis " + dateLabel(proposal.end) : "");
+}
+
 function localInputDate(value?: string) {
   if (!value || value.length === 10) return "";
   const date = new Date(value);
@@ -469,7 +477,8 @@ function App() {
             </a>
           </p>
         )}
-        {(i.start || i.due) && (
+        {i.appointment && <p><strong>{appointmentWhen(i)}</strong></p>}
+        {!i.appointment && (i.start || i.due) && (
           <p>
             {i.due ? "Fällig am " : ""}
             {dateLabel(i.due || i.start)}
@@ -757,7 +766,9 @@ function App() {
   return (
     <div className={"layout" + (tab === 0 ? " morning" : "")}>
       <aside>
-        <Brand />
+        <button className="brand home-brand" aria-label="Vision – Heute öffnen" onClick={()=>{
+          setFocused(""); setMoreOpen(false); setTab(0); window.scrollTo(0,0);
+        }}>Vision</button>
         <button className="more-sections" aria-controls="vision-navigation" aria-expanded={moreOpen} onClick={()=>setMoreOpen(!moreOpen)}>Weitere {moreOpen ? "−" : "+"}</button>
         <nav id="vision-navigation" className={moreOpen ? "expanded" : ""}>
           {[0, 1, 2, 4, 8, 3, 5, 7, 6].map((j) => (
@@ -823,6 +834,8 @@ function App() {
         </header>
         {tab === 0 && <button className="wa-shortcut" onClick={()=>setTab(7)}>WhatsApp-Eingang öffnen →</button>}
         {tab === 6 && <InstallApp />}
+        {tab === 6 && navigator.userAgent.includes("VisionNative/2") &&
+          <a href="vision-tools://calendar">iPhone-Kalender und Sperrbildschirm</a>}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
         {loadError && <div className="sync-warning" role="status">{loadError} {lastLoaded && "Letzter Abruf um " + lastLoaded.toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit"}) + " Uhr."}
@@ -1010,7 +1023,9 @@ function App() {
                           {["tasks","decisions","drafts","deadlines"].includes(k)
                             ? <button className="item-link" onClick={()=>showItem(i, k==="decisions"?4:k==="drafts"?5:2)}>{i.appointment?.title || i.title || "Eintrag ansehen"} <span aria-hidden="true">↗</span></button>
                             : <strong>{i.appointment?.title || i.title}</strong>}
-                          {(i.due || i.start) && (
+                          {i.appointment && <><span>{appointmentWhen(i)}</span>
+                            {k === "decisions" && <button onClick={()=>void openDecision(i)}>Termin prüfen</button>}</>}
+                          {!i.appointment && (i.due || i.start) && (
                             <span>{dateLabel(i.due || i.start)}</span>
                           )}
                           {i.origin && <span>{["chat","voice"].includes(i.origin.type) && i.origin.thread
@@ -1076,7 +1091,7 @@ function App() {
             }} />
           ) : (
             <section className="records">
-              {listed.length ? listed.map(card) : focused ? <p>Dieser Eintrag ist in der aktuellen Liste nicht mehr verfügbar.</p> : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : "Keine Einträge."}</p>}
+              {listed.length ? listed.map(card) : focused ? <p>Dieser Eintrag ist in der aktuellen Liste nicht mehr verfügbar.</p> : tab === 2 && !isisConnected ? <div><h2>Keine passenden Aufgaben erfasst</h2><p>Dein ISIS-Kalender ist noch nicht verbunden. Vision kennt die dort veröffentlichten Abgabetermine noch nicht.</p><button onClick={() => { setOpenIsis(true); setTab(6); }}>ISIS verbinden</button></div> : tab === 4 ? <h2>{deferred ? "Keine zurückgestellten Entscheidungen" : "Keine offenen Entscheidungen"}{decisionArea ? " in diesem Bereich" : ""}</h2> : <p>{tab === 5 ? "Keine Antwortentwürfe. Wenn eine Aufgabe einen Antwortvorschlag enthält, kannst du ihn dort als Entwurf speichern." : tab === 3 ? "Hier erscheinen Probleme, die Vision aus geschäftlichen Nachrichten erkennt, mit möglichen nächsten Schritten." : "Keine Einträge."}</p>}
             </section>
           ))}
         {editingDraft && (

@@ -6,12 +6,7 @@ import Security
 struct VisionApp: App {
     var body: some Scene {
         WindowGroup {
-            TabView {
-                VisionDashboard()
-                    .tabItem { Label("Vision", systemImage: "bubble.left.and.bubble.right") }
-                AppleCalendarView()
-                    .tabItem { Label("Apple Kalender", systemImage: "calendar") }
-            }
+            VisionDashboard()
         }
     }
 }
@@ -22,11 +17,12 @@ private struct VisionDashboard: View {
     @State private var error = ""
     @State private var failed = false
     @State private var attempt = 0
+    @State private var showTools = false
 
     var body: some View {
         if let address {
             ZStack {
-                DashboardBrowser(address: address, failed: $failed).id(attempt)
+                DashboardBrowser(address: address, failed: $failed, showTools: $showTools).id(attempt)
                 if failed {
                     ContentUnavailableView {
                         Label("Vision ist nicht erreichbar", systemImage: "wifi.exclamationmark")
@@ -37,6 +33,9 @@ private struct VisionDashboard: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.background)
                 }
+            }
+            .sheet(isPresented: $showTools) {
+                AppleCalendarView().presentationDragIndicator(.visible)
             }
         } else {
             NavigationStack {
@@ -121,10 +120,13 @@ private struct DashboardBrowser: UIViewRepresentable {
     let address: URL
     @Binding var failed: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator(failed: $failed) }
+    @Binding var showTools: Bool
+    func makeCoordinator() -> Coordinator { Coordinator(failed: $failed, showTools: $showTools, host: address.host) }
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView()
+        let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = "VisionNative/2"
+        let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
@@ -136,7 +138,25 @@ private struct DashboardBrowser: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         @Binding var failed: Bool
-        init(failed: Binding<Bool>) { _failed = failed }
+        @Binding var showTools: Bool
+        let host: String?
+        init(failed: Binding<Bool>, showTools: Binding<Bool>, host: String?) {
+            _failed = failed
+            _showTools = showTools
+            self.host = host
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if action.request.url?.scheme == "vision-tools" {
+                if action.request.url?.host == "calendar", action.navigationType == .linkActivated,
+                   action.sourceFrame.isMainFrame, action.sourceFrame.securityOrigin.protocol == "https",
+                   action.sourceFrame.securityOrigin.host == host { showTools = true }
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             if (error as NSError).code != NSURLErrorCancelled { failed = true }

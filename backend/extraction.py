@@ -122,6 +122,12 @@ class LocalModel:
         return Extraction(candidates=found, priority=priority)
 
 
+MISSED_ATTENDANCE = re.compile(
+    r"\b(?:habe|hab|haben|hat|hatte[n]?)\b[^.!?]{0,140}\b(?:verpasst|versäumt)\b"
+    r"|\b(?:konnte[n]?|war(?:en)?)\b[^.!?]{0,120}\bnicht\b[^.!?]{0,90}"
+    r"\b(?:teilnehmen|dabei|anwesend|kommen|hingehen)\b", re.I)
+
+
 def extract(db, source, model=None):
     account = db.get(Account, source.account_id)
     # Sent messages supply conversation context, not new incoming requests.
@@ -144,6 +150,15 @@ def extract(db, source, model=None):
             return "NEEDS_REVIEW"
         if c.start and timestamp(c.evidence, source.received_at) != c.start:
             return "NEEDS_REVIEW"
+        if (source.source_type in {"chat", "voice"} and c.kind == "event"
+                and MISSED_ATTENDANCE.search(c.evidence)):
+            # Keep independent invitations in the same message, with their own dates.
+            clauses = re.split(r"(?<=[!?])\s+|(?<=[^\d]\.)\s+|;|,\s*(?=aber\b)", c.evidence, flags=re.I)
+            for clause in clauses:
+                if clause.strip() and not MISSED_ATTENDANCE.search(clause):
+                    remaining = LocalModel().extract(clause, source.received_at, account.context)
+                    candidates.extend(candidate.model_dump() for candidate in remaining.candidates)
+            continue
         candidates.append(c.model_dump())
     from .followup import appointment_suggestion, appointment_title, commitment, due_day, personal_call, visit_day
 

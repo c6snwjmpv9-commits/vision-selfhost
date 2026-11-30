@@ -109,11 +109,16 @@ def appointment_suggestion(text, received, start=None, end=None):
         if not day and relative:
             offset = {"heute": 0, "morgen": 1, "übermorgen": 2}[relative[0].lower()]
             day = (datetime.fromtimestamp(received, zone).date() + timedelta(days=offset)).isoformat()
+        weekdays = "montag dienstag mittwoch donnerstag freitag samstag sonntag".split()
+        named = [i for i, name in enumerate(weekdays) if re.search(r"\b" + name + r"\b", text, re.I)]
+        if not day and len(named) == 1 and not re.search(r"\b(?:letzten|vergangenen)\b", text, re.I):
+            reference = datetime.fromtimestamp(received, zone).date()
+            day = (reference + timedelta(days=(named[0] - reference.weekday()) % 7)).isoformat()
         single = re.search(rf"\bum\s+({clock})(?:\s*Uhr\b|(?=[.!?,\s]*$))|\b({clock})\s*Uhr\b", text, re.I)
         value = window[1] if window else next((part for part in single.groups() if part), None) if single else None
         beginning = at(date.fromisoformat(day), value) if day and value else None
     if beginning is None:
-        return {"start": start, "end": end, "estimated_end": False}
+        return {"start": day, "end": end, "estimated_end": False}
     if end:
         return {"start": beginning.isoformat(), "end": end, "estimated_end": False}
     local = beginning.astimezone(zone)
