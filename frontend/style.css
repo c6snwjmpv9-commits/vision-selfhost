@@ -24,8 +24,7 @@
 body {
   margin: 0;
   background: var(--paper);
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  padding: var(--vision-status-height, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
 }
 button,
 input,
@@ -96,7 +95,7 @@ label {
 .layout {
   display: grid;
   grid-template-columns: 225px minmax(0, 1fr);
-  min-height: calc(100svh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  min-height: calc(100svh - var(--vision-status-height, env(safe-area-inset-top, 0px)));
 }
 .layout > aside {
   background: var(--nav);
@@ -435,7 +434,7 @@ section[role="dialog"] {
   background: #244aab;
 }
 .login {
-  min-height: calc(100svh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  min-height: calc(100svh - var(--vision-status-height, env(safe-area-inset-top, 0px)));
   display: grid;
   place-content: center;
   grid-template-columns: minmax(280px, 420px) minmax(300px, 470px);

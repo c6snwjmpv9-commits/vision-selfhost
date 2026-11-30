@@ -26,7 +26,18 @@ private struct VisionDashboard: View {
     var body: some View {
         if let address {
             ZStack {
-                DashboardBrowser(address: address, failed: $failed, showTools: $showTools).id(attempt)
+                GeometryReader { frame in
+                    DashboardBrowser(address: address, topInset: frame.safeAreaInsets.top,
+                                     failed: $failed, showTools: $showTools)
+                        .id(attempt)
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .frame(height: frame.safeAreaInsets.top)
+                        .offset(y: -frame.safeAreaInsets.top)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 if failed {
                     ContentUnavailableView {
                         Label("Vision ist nicht erreichbar", systemImage: "wifi.exclamationmark")
@@ -122,6 +133,7 @@ private enum EntryLink {
 
 private struct DashboardBrowser: UIViewRepresentable {
     let address: URL
+    let topInset: CGFloat
     @Binding var failed: Bool
 
     @Binding var showTools: Bool
@@ -129,8 +141,11 @@ private struct DashboardBrowser: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.userContentController.addUserScript(WKUserScript(
+            source: Self.insetScript(topInset), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.applicationNameForUserAgent = "VisionNative/2"
         let view = WKWebView(frame: .zero, configuration: config)
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         view.isOpaque = false
         view.backgroundColor = visionNavy
         view.scrollView.backgroundColor = visionNavy
@@ -142,12 +157,24 @@ private struct DashboardBrowser: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    private static func insetScript(_ inset: CGFloat) -> String {
+        "document.documentElement.style.setProperty('--vision-status-height', '\(inset)px')"
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.topInset = topInset
+        if !view.isLoading { view.evaluateJavaScript(Self.insetScript(topInset)) }
+    }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         @Binding var failed: Bool
         @Binding var showTools: Bool
         let host: String?
+        var topInset: CGFloat = 0
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.evaluateJavaScript(DashboardBrowser.insetScript(topInset))
+        }
         init(failed: Binding<Bool>, showTools: Binding<Bool>, host: String?) {
             _failed = failed
             _showTools = showTools
